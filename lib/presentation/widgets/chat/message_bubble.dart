@@ -24,6 +24,7 @@ import '../../../data/services/transcription_vocale.dart';
 import '../adaptive/adaptive.dart';
 import '../common/user_avatar.dart';
 import 'message_riche.dart';
+import 'texte_repliable.dart';
 
 /// Bulle de message dans le chat (utilise les Events Matrix)
 class MessageBubble extends ConsumerWidget {
@@ -1525,9 +1526,16 @@ class _TranscriptionVocal extends StatelessWidget {
                 'Aucune parole reconnue',
                 style: discret?.copyWith(fontStyle: FontStyle.italic),
               ),
-            (final String texte, _) => Text(
+            (final String texte, _) => TexteRepliable(
                 texte,
+                // Repliée à chaque autre vocal : la liste du fil réutilise
+                // ses éléments par position.
+                key: ValueKey(cleMedia(event)),
                 style: theme.textTheme.bodyMedium?.copyWith(color: couleur),
+                styleLien: discret?.copyWith(
+                  color: couleur.withValues(alpha: 0.7),
+                  fontWeight: FontWeight.w600,
+                ),
               ),
           },
         );
