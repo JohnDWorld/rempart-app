@@ -39,6 +39,9 @@ class NotificationService {
   /// qui se déroule, plutôt qu'une ligne par conversation dans le bandeau.
   static const _groupe = 'fr.rempart.messages';
 
+  /// Un push confié à l'application vivante (voir [notifierPush]).
+  static const _actionPush = 'push';
+
   /// Le résumé du groupe (« 3 conversations »). Un nombre fixe, hors de la
   /// plage des hachages de room qu'il n'a aucune chance de croiser.
   static const _idResume = 0x52454D50;
@@ -242,9 +245,9 @@ class NotificationService {
     // Les boutons des notifications arrivent dans un isolate à part, qui les
     // relaie ici tant que l'application tourne (voir
     // `traiterActionDeNotification`).
-    PresenceIsolate.surMessage = (message) => unawaited(_agir(client, message));
+    PresenceIsolate.surMessage = (message) => _agir(client, message);
     await _abonnement?.cancel();
-    _abonnement = client.onNotification.stream.listen(_notifier);
+    _abonnement = client.onNotification.stream.listen(_suivre);
     // Le SDK ne sait pas évaluer la règle qui fait notifier les réactions à
     // mes messages (voir `MatrixService.activerNotificationsDeReaction`) : il
     // ne les met jamais dans `onNotification`. Mêmes gardes que lui, et
@@ -258,7 +261,32 @@ class NotificationService {
               event.senderId != client.userID &&
               event.room.notificationCount > 0,
         )
-        .listen(_notifier);
+        .listen(_suivre);
+  }
+
+  /// Les notifications en cours de composition, qu'un push rattrapé attend
+  /// (voir [_rattraperPush]).
+  final _enVol = <Future<void>>{};
+
+  void _suivre(matrix.Event event) {
+    final enCours = _notifier(event);
+    _enVol.add(enCours);
+    unawaited(enCours.whenComplete(() => _enVol.remove(enCours)));
+  }
+
+  /// Un push arrivé application vivante : c'est elle qui notifie, mais sa
+  /// synchronisation peut être coupée net. Quittée depuis quelques minutes,
+  /// l'application reste en mémoire, gelée par Android, sa requête en vol
+  /// morte avec. On la relance, puis on attend que les notifications qu'elle
+  /// déclenche soient affichées : l'isolate du push, qui attend ce retour
+  /// (`PresenceIsolate.demander`), garde le processus dégelé jusque-là.
+  Future<void> _rattraperPush() async {
+    await MatrixService.instance
+        .resynchroniser()
+        .timeout(const Duration(seconds: 15));
+    // `onNotification` livre ses événements au tour suivant de la boucle.
+    await Future<void>.delayed(Duration.zero);
+    await Future.wait(_enVol.toList());
   }
 
   Future<void> arreter() async {
@@ -290,8 +318,8 @@ class NotificationService {
     if (eventId == null) return;
     if (roomId != null && roomId == roomOuverte) return;
 
-    // Application vivante : sa boucle de sync livre déjà l'événement déchiffré
-    // à `_notifier`, qui notifiera mieux et plus vite. Surtout, poursuivre
+    // Application vivante : c'est sa boucle de sync qui livre l'événement
+    // déchiffré à `_notifier`, qui notifiera mieux et plus vite. Surtout, poursuivre
     // ouvrirait un **second client Matrix sur la même base**, dont le verrou
     // SQLite est déjà tenu : les deux se le disputent, et au retour dans
     // l'application la synchronisation tombe en erreur, sans plus rien
@@ -302,7 +330,18 @@ class NotificationService {
     // déconnecté. C'est précisément ce qui rendait ce garde inopérant quand
     // l'application était en arrière-plan mais vivante, le cas le plus courant
     // puisqu'il suffit d'attendre une réponse en faisant autre chose.
-    if (PresenceIsolate.applicationVivante) return;
+    //
+    // Vivante ne veut pas dire qu'elle synchronise : gelée par Android, elle
+    // ne recevait plus rien, et ce garde rendait la main sans rien afficher.
+    // D'où l'attente de son retour, et l'avis neutre si elle ne répond pas :
+    // jamais un message sans notification.
+    final traite = await PresenceIsolate.demander(
+      {'action': _actionPush, 'roomId': roomId ?? ''},
+    );
+    if (traite != null) {
+      if (!traite) await _afficherNeutre(roomId);
+      return;
+    }
 
     // Le réglage est relu ici, et non pris sur le champ `afficherContenu` :
     // dans l'isolate d'arrière-plan, ce singleton vient de naître avec sa
@@ -391,6 +430,7 @@ class NotificationService {
     final roomId = message['roomId'];
     final texte = message['texte'];
     if (action is! String || roomId is! String) return;
+    if (action == _actionPush) return _rattraperPush();
     var reussi = false;
     try {
       reussi = await executerActionNotification(

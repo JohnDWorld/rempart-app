@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 import 'dart:ui';
 
@@ -22,6 +23,9 @@ class PresenceIsolate {
 
   static const _nom = 'rempart_app_principale';
 
+  /// Clé du port où l'application répond à [demander].
+  static const _reponse = '_reponse';
+
   static ReceivePort? _port;
 
   /// À appeler au démarrage de l'application : annonce qu'elle vit ici.
@@ -38,11 +42,34 @@ class PresenceIsolate {
     IsolateNameServer.removePortNameMapping(_nom);
     final port = _port = ReceivePort();
     IsolateNameServer.registerPortWithName(port.sendPort, _nom);
-    port.listen((message) => surMessage?.call(message));
+    port.listen((message) async {
+      final reponse = message is Map ? message[_reponse] : null;
+      var traite = false;
+      try {
+        final agir = surMessage;
+        if (agir != null) {
+          await agir(message);
+          traite = true;
+        }
+      } catch (_) {
+        // Rendu faux à l'appelant, qui se rabat sur ce qu'il peut faire seul.
+      } finally {
+        if (reponse is SendPort) reponse.send(traite);
+      }
+    });
   }
 
-  /// Ce que l'application fait d'un message reçu par [relayer].
-  static void Function(Object? message)? surMessage;
+  /// Retire l'annonce : l'application ne vit plus ici.
+  static void retirer() {
+    if (estWeb) return;
+    IsolateNameServer.removePortNameMapping(_nom);
+    _port?.close();
+    _port = null;
+  }
+
+  /// Ce que l'application fait d'un message reçu par [relayer] ou
+  /// [demander].
+  static Future<void> Function(Object? message)? surMessage;
 
   /// Confie [message] à l'application principale si elle tourne dans ce
   /// processus, et rend faux sinon : l'appelant agit alors lui-même. C'est
@@ -54,6 +81,37 @@ class PresenceIsolate {
     if (port == null) return false;
     port.send(message);
     return true;
+  }
+
+  /// Comme [relayer], mais attend que l'application ait FINI.
+  ///
+  /// Rend null si elle ne tourne pas ici (l'appelant agit alors lui-même),
+  /// vrai si elle a traité [message], faux si elle a échoué ou n'a pas
+  /// répondu dans [delai].
+  ///
+  /// Attendre est ce qui compte. Une application quittée depuis quelques
+  /// minutes vit encore, mais Android a gelé son processus, et sa
+  /// synchronisation est restée coupée en plein vol. Le push dégèle le
+  /// processus le temps de son traitement, puis Android le regèle : rendre la
+  /// main aussitôt, c'était laisser l'application sans le temps de rien
+  /// recevoir. Un message sur trois, poussé dans l'heure qui suivait l'usage
+  /// de Rempart, ne notifiait pas ; une journée entière le 2026-12-05.
+  static Future<bool?> demander(
+    Map<String, Object?> message, {
+    Duration delai = const Duration(seconds: 25),
+  }) async {
+    if (estWeb) return null;
+    final port = IsolateNameServer.lookupPortByName(_nom);
+    if (port == null) return null;
+    final reponse = ReceivePort();
+    try {
+      port.send({...message, _reponse: reponse.sendPort});
+      return await reponse.first.timeout(delai) == true;
+    } on TimeoutException {
+      return false;
+    } finally {
+      reponse.close();
+    }
   }
 
   /// Vrai si l'application principale tourne dans ce processus.
