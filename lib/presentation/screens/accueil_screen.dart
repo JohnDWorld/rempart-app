@@ -356,10 +356,23 @@ class _Messages extends ConsumerWidget {
               padding: const EdgeInsets.all(RempartTokens.espaceM),
               child: SizedBox(
                 width: _largeurListe,
-                child: DecoratedBox(
+                child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(_rayonPanneau),
                     boxShadow: RempartTokens.ombreDouce(theme.brightness),
+                  ),
+                  // Le filet des autres éléments flottants (barre d'onglets,
+                  // barre de saisie). En sombre, l'ombre ne se voit pas sur
+                  // un fond presque noir : sans lui, la fenêtre se fondait
+                  // dans la page, et la bande de la recherche, plus claire,
+                  // paraissait s'arrêter avant le bord. Devant, sans quoi la
+                  // liste découpée le couvrirait.
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(_rayonPanneau),
+                    border: Border.all(
+                      color: theme.colorScheme.outlineVariant
+                          .withValues(alpha: 0.7),
+                    ),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(_rayonPanneau),
