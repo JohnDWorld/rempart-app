@@ -130,6 +130,40 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
     _snack('Adresse de ${bot.name} copiée');
   }
 
+  /// Met l'identifiant de la conversation avec le bot dans le presse-papier.
+  ///
+  /// Un agent qui écrit de lui-même (une alerte, une confirmation demandée
+  /// avant d'agir) doit savoir où : c'est le `chat_id` de Telegram. Sans cela,
+  /// il fallait le lire dans `getUpdates` avec curl. La conversation est créée
+  /// si elle n'existe pas encore, comme pour l'ouvrir.
+  Future<void> _copierConversation(UserBot bot) async {
+    setState(() => _busy = true);
+    try {
+      final roomId = await _conversationAvec(bot);
+      await Clipboard.setData(ClipboardData(text: roomId));
+      _snack('Identifiant de la conversation avec ${bot.name} copié');
+    } catch (e) {
+      _snack('Impossible de trouver la conversation : $e');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// La conversation avec son bot, créée si elle n'existe pas encore.
+  ///
+  /// Chiffrée si ce bot tient ses propres clés. Un bot piloté par la
+  /// passerelle n'en a pas : son fil reste en clair, faute de quoi il ne
+  /// lirait rien. Même règle que l'annuaire.
+  Future<String> _conversationAvec(UserBot bot) async {
+    final matrixService = ref.read(matrixServiceProvider);
+    return matrixService.createDirectChat(
+      bot.mxid,
+      encrypted: await matrixService.saitDechiffrer(bot.mxid),
+    );
+  }
+
   Future<void> _configureBot(UserBot bot) async {
     try {
       final enregistre = await configurerBot(
@@ -184,14 +218,7 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
   Future<void> _ouvrirChat(UserBot bot) async {
     setState(() => _busy = true);
     try {
-      // Chiffrée si ce bot tient ses propres clés. Un bot piloté par la
-      // passerelle n'en a pas : son fil reste en clair, faute de quoi il ne
-      // lirait rien. Même règle que l'annuaire.
-      final matrixService = ref.read(matrixServiceProvider);
-      final roomId = await matrixService.createDirectChat(
-        bot.mxid,
-        encrypted: await matrixService.saitDechiffrer(bot.mxid),
-      );
+      final roomId = await _conversationAvec(bot);
       if (mounted) {
         context.pushReplacement('/chat/$roomId');
       }
@@ -386,6 +413,8 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
                           onOuvrirChat: _busy ? null : () => _ouvrirChat(bot),
                           onCopierAdresse:
                               _busy ? null : () => _copierAdresse(bot),
+                          onCopierConversation:
+                              _busy ? null : () => _copierConversation(bot),
                           bot: bot,
                           onConfigure: _busy ? null : () => _configureBot(bot),
                           onRegenerate:
@@ -508,6 +537,7 @@ class _BotTile extends StatelessWidget {
     required this.bot,
     required this.onOuvrirChat,
     required this.onCopierAdresse,
+    required this.onCopierConversation,
     required this.onConfigure,
     required this.onRegenerate,
     required this.onToggleVisibility,
@@ -517,6 +547,7 @@ class _BotTile extends StatelessWidget {
   final UserBot bot;
   final VoidCallback? onOuvrirChat;
   final VoidCallback? onCopierAdresse;
+  final VoidCallback? onCopierConversation;
   final VoidCallback? onConfigure;
   final VoidCallback? onRegenerate;
   final VoidCallback? onToggleVisibility;
@@ -527,6 +558,7 @@ class _BotTile extends StatelessWidget {
     final theme = Theme.of(context);
     final enabled = onOuvrirChat != null ||
         onCopierAdresse != null ||
+        onCopierConversation != null ||
         onConfigure != null ||
         onRegenerate != null ||
         onToggleVisibility != null ||
@@ -582,6 +614,8 @@ class _BotTile extends StatelessWidget {
                   onOuvrirChat?.call();
                 } else if (value == 'adresse') {
                   onCopierAdresse?.call();
+                } else if (value == 'conversation') {
+                  onCopierConversation?.call();
                 } else if (value == 'configure') {
                   onConfigure?.call();
                 } else if (value == 'regenerate') {
@@ -604,6 +638,13 @@ class _BotTile extends StatelessWidget {
                   valeur: 'adresse',
                   libelle: "Copier l'adresse du bot",
                   icone: Icons.alternate_email,
+                ),
+                // Pour l'agent qui écrit de lui-même : il lui faut le salon
+                // où écrire, que Rempart n'affiche nulle part.
+                const EntreeMenu(
+                  valeur: 'conversation',
+                  libelle: "Copier l'identifiant de la conversation",
+                  icone: Icons.tag,
                 ),
                 const EntreeMenu(
                   valeur: 'configure',
