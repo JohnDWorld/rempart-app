@@ -120,6 +120,9 @@ class MatrixService {
         KeyVerificationMethod.qrShow,
         if (!estWeb) KeyVerificationMethod.qrScan,
       },
+      // Vignettes de photos par le codec natif, en qualité 75 : le SDK les
+      // encodait en qualité 100, cinq fois plus lourdes.
+      customImageResizer: CompressionImage.vignette,
     );
     _brancherVerifications();
 

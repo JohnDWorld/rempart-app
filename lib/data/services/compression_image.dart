@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:matrix/matrix.dart';
 
 import '../../core/plateforme.dart';
+import '../../core/utils/dimensions_image.dart';
 import '../../core/utils/metadonnees_image.dart';
 
 /// Réduit une photo avant l'envoi, sauf demande contraire.
@@ -95,6 +99,58 @@ class CompressionImage {
       return (octets, mimeType);
     }
   }
+
+  /// Qualité des vignettes : elles ne s'affichent qu'en petit dans le fil.
+  static const _qualiteVignette = 75;
+
+  /// La vignette d'une photo JPEG, par le codec natif
+  /// (`Client.customImageResizer`).
+  ///
+  /// Le SDK l'encodait en Dart pur et en qualité 100 : 300 à 870 Ko pour
+  /// 800 px, le cinquième du poids d'une photo HD et presque autant qu'une
+  /// photo allégée. Relevé le 2026-12-09 : dix photos HD envoyées en six
+  /// minutes sur un réseau mobile lent. Les autres formats (PNG, GIF, WebP)
+  /// et le web gardent le chemin du SDK, qui préserve transparence et format.
+  /// Pas de flou de chargement (blurhash) : Rempart ne l'affiche pas.
+  static Future<MatrixImageFileResizedResponse?> vignette(
+    MatrixImageFileResizeArguments a,
+  ) async {
+    final o = a.bytes;
+    final jpeg = !estWeb && o.length > 2 && o[0] == 0xFF && o[1] == 0xD8;
+    final source = jpeg ? await dimensionsImage(o) : null;
+    if (source != null) {
+      try {
+        final cote = coteVignette(source.$1, source.$2, a.maxDimension);
+        final reduite = await FlutterImageCompress.compressWithList(
+          o,
+          minWidth: cote,
+          minHeight: cote,
+          quality: _qualiteVignette,
+        );
+        final sortie = await dimensionsImage(reduite);
+        if (sortie != null) {
+          return MatrixImageFileResizedResponse(
+            bytes: reduite,
+            width: sortie.$1,
+            height: sortie.$2,
+            mimeType: 'image/jpeg',
+          );
+        }
+      } catch (e) {
+        debugPrint('Compression: vignette native impossible ($e)');
+      }
+    }
+    return MatrixImageFile.resizeImplementation(a);
+  }
+
+  /// Le côté à demander au codec pour que le PLUS GRAND côté de la vignette
+  /// tienne dans [max]. Le codec réduit jusqu'à ce que le plus petit côté
+  /// atteigne la valeur demandée (sans jamais agrandir), et lit les
+  /// dimensions avant la rotation Exif : la même valeur en largeur et en
+  /// hauteur vaut donc pour les deux orientations.
+  @visibleForTesting
+  static int coteVignette(int largeur, int hauteur, int max) => math.max(
+      1, math.min(largeur, hauteur) * max ~/ math.max(largeur, hauteur));
 
   /// `ftyp` puis une marque HEIF (heic, heix, heif, mif1...).
   static bool _estHeif(Uint8List o) {

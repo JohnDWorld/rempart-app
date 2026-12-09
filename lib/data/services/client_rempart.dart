@@ -52,6 +52,7 @@ class ClientRempart extends Client {
     required super.database,
     super.verificationMethods,
     super.sendTimelineEventTimeout,
+    super.customImageResizer,
   }) : super(formatLocalpart: false);
 
   @override
