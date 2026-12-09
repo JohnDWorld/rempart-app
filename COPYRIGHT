@@ -28,6 +28,15 @@ Ce que la licence ne couvre pas, parce que ces programmes ne se lient a aucun
 code AGPL et vivent dans un depot separe : l'infrastructure serveur, la
 passerelle a bots et les agents de la Boutique.
 
+Exception App Store : en vertu de la section 7 de la licence, l'auteur accorde
+une permission additionnelle, l'Application Store Exception (version 1.0),
+qui autorise la distribution par l'App Store d'Apple malgre les restrictions
+que ses conditions imposent aux utilisateurs, a condition notamment que la
+source correspondante reste publique et gratuite. Texte complet :
+APP_STORE_EXCEPTION.md. Famedly GmbH accorde la meme exception pour `matrix`,
+`vodozemac` et `flutter_vodozemac` (fichier APP_STORE_EXCEPTION.md de
+matrix-dart-sdk et de dart-vodozemac).
+
 Ce qu'elle ne couvre pas non plus, parce qu'une licence de logiciel libre ne
 transmet aucun droit de marque : le nom « Rempart » et le logo. Voir
 TRADEMARK.md.

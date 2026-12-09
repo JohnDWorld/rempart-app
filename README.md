@@ -4,7 +4,7 @@ End-to-end encrypted messaging built on Matrix, with self-hosted,
 GDPR-compliant infrastructure in France. This repository holds the Flutter
 application (Android, iOS, web).
 
-**Released version: 1.0.0+146** · [rempart-messenger.fr](https://rempart-messenger.fr/en/)
+**Released version: 1.0.0+147** · [rempart-messenger.fr](https://rempart-messenger.fr/en/)
 
 > **Status:** accounts are open, with email address verification. The browser
 > version runs at [app.rempart-messenger.fr](https://app.rempart-messenger.fr);
@@ -39,6 +39,10 @@ encryption as any contact.
 ## Licence
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT).
+An additional permission under section 7, the Application Store Exception,
+allows distribution through the Apple App Store: see
+[APP_STORE_EXCEPTION.md](APP_STORE_EXCEPTION.md). Famedly GmbH grants the same
+exception for `matrix`, `vodozemac` and `flutter_vodozemac`.
 
 The application links against the Matrix Dart SDK (`matrix`) and against
 vodozemac (`vodozemac`, `flutter_vodozemac`), all three AGPL-3.0-or-later.
@@ -100,7 +104,7 @@ The WebAssembly module in `web/pkg/` is built from
 Messagerie chiffrée de bout en bout (protocole Matrix), hébergement souverain
 en France. Ce dépôt porte le code de l'application Flutter (Android, iOS, web).
 
-**Version publiée : 1.0.0+146** · [rempart-messenger.fr](https://rempart-messenger.fr)
+**Version publiée : 1.0.0+147** · [rempart-messenger.fr](https://rempart-messenger.fr)
 
 > **État** : les inscriptions sont ouvertes, avec vérification de l'adresse
 > électronique. La version navigateur tourne sur
@@ -139,6 +143,10 @@ Matrix est chiffré comme n'importe quel contact.
 ## Licence
 
 AGPL-3.0-or-later, voir [LICENSE](LICENSE) et [COPYRIGHT](COPYRIGHT).
+Une permission additionnelle (section 7), l'exception App Store, autorise la
+distribution par l'App Store d'Apple : voir
+[APP_STORE_EXCEPTION.md](APP_STORE_EXCEPTION.md). Famedly GmbH accorde la même
+exception pour `matrix`, `vodozemac` et `flutter_vodozemac`.
 
 L'application se lie au SDK Matrix pour Dart (`matrix`) et à vodozemac
 (`vodozemac`, `flutter_vodozemac`), tous trois sous AGPL-3.0-or-later :

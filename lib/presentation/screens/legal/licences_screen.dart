@@ -65,6 +65,17 @@ class LicencesScreen extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: RempartTokens.espaceS),
+          // La présence de cette mention est une condition de l'exception
+          // (point 4 b) : sans elle, la distribution par l'App Store n'est
+          // plus couverte.
+          Text(
+            "Une permission additionnelle, l'exception App Store "
+            '(APP_STORE_EXCEPTION.md dans le dépôt), en autorise la '
+            "distribution par l'App Store d'Apple. Famedly accorde la même "
+            'pour le SDK Matrix et vodozemac.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: RempartTokens.espaceS),
           Text(
             'Le nom « Rempart » et le logo restent des marques : une version '
             'modifiée doit porter un autre nom, pour que personne ne se '
@@ -103,7 +114,7 @@ class LicencesScreen extends StatelessWidget {
               context: context,
               applicationName: 'Rempart Messenger',
               applicationLegalese: '© 2026 John Demory\n'
-                  'Sous licence AGPL-3.0-or-later',
+                  'Sous licence AGPL-3.0-or-later, avec exception App Store',
             ),
           ),
         ],

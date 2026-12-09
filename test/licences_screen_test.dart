@@ -16,5 +16,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: LicencesScreen()));
     expect(find.text('Voir le code source'), findsOneWidget);
     expect(find.text('Licences des composants'), findsOneWidget);
+    // Condition 4 b de l'exception App Store : l'application doit la dire.
+    expect(find.textContaining("l'exception App Store"), findsOneWidget);
   });
 }
