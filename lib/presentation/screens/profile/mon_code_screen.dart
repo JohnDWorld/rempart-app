@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/utils/nom_utilisateur.dart';
 import '../../../data/providers/providers.dart';
 import '../../widgets/adaptive/adaptive.dart';
+import '../../widgets/common/code_qr.dart';
 
 /// Son code QR et son lien de contact, pour qu'on vous écrive sans rien
 /// taper : la personne en face scanne le code depuis « Nouveau message », ou
@@ -41,11 +41,7 @@ class MonCodeScreen extends ConsumerWidget {
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: QrImageView(
-                      data: lien,
-                      size: 240,
-                      backgroundColor: Colors.white,
-                    ),
+                    child: CodeQr(lien),
                   ),
                 ),
                 const SizedBox(height: RempartTokens.espaceL),

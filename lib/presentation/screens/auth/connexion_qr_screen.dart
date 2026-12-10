@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../data/services/appairage_service.dart';
+import '../../widgets/common/code_qr.dart';
 
 /// Se connecter en montrant un code à un appareil déjà connecté.
 ///
@@ -103,11 +103,7 @@ class _ConnexionQrScreenState extends State<ConnexionQrScreen> {
                     // Fond clair imposé : un lecteur attend du sombre sur du
                     // clair, et un thème sombre rendrait le code illisible.
                     color: Colors.white,
-                    child: QrImageView(
-                      data: AppairageService.contenuQr(_appairage!),
-                      size: 240,
-                      backgroundColor: Colors.white,
-                    ),
+                    child: CodeQr(AppairageService.contenuQr(_appairage!)),
                   ),
                   const SizedBox(height: 20),
                   Row(
