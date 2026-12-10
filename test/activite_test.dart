@@ -16,7 +16,7 @@ void main() {
     Duration age = Duration.zero,
   }) =>
       ToDeviceEvent(
-        sender: sender,
+        sender: UserId(sender),
         type: type,
         content: contenuSignalEnregistrement(
           room,
@@ -51,7 +51,7 @@ void main() {
 
     test('un contenu mal formé est écarté sans lever', () {
       final e = ToDeviceEvent(
-        sender: '@lea:serveur',
+        sender: UserId('@lea:serveur'),
         type: typeSignalEnregistrement,
         content: {'room_id': salon, 'actif': 'oui'},
       );

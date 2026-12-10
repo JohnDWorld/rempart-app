@@ -318,7 +318,7 @@ final sortedRoomsProvider = Provider<List<matrix.Room>>((ref) {
 /// Provider pour une room spécifique
 final roomProvider = Provider.family<matrix.Room?, String>((ref, roomId) {
   final client = ref.watch(matrixClientProvider);
-  return client?.getRoomById(roomId);
+  return client?.getRoomById(matrix.RoomId(roomId));
 });
 
 /// Nom d'affichage résolu d'une room.
@@ -439,7 +439,7 @@ final matrixProfileProvider =
   final client = ref.watch(matrixClientProvider);
   if (client == null) return null;
   try {
-    return await client.getProfileFromUserId(mxid);
+    return await client.getProfileFromUserId(matrix.UserId(mxid));
   } catch (e) {
     // Serveur injoignable et rien en cache : la fiche se contente du mxid.
     debugPrint('matrixProfileProvider: profil indisponible pour $mxid ($e)');
@@ -578,7 +578,7 @@ final typingUsersProvider =
   }
 
   List<String> lire() {
-    final room = client.getRoomById(roomId);
+    final room = client.getRoomById(matrix.RoomId(roomId));
     if (room == null) return const [];
     return room.typingUsers
         .map((u) => u.id)
@@ -655,7 +655,7 @@ final presenceEnLigneProvider =
   // Premier état : ce qu'on sait déjà, sans attendre un changement qui peut
   // ne jamais venir si le contact est en ligne depuis un moment.
   try {
-    final connue = await client.fetchCurrentPresence(mxid);
+    final connue = await client.fetchCurrentPresence(matrix.UserId(mxid));
     yield connue.presence == matrix.PresenceType.online;
   } catch (e) {
     debugPrint('presence: état initial de $mxid indisponible ($e)');

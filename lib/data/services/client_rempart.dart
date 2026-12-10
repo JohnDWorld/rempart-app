@@ -56,8 +56,8 @@ class ClientRempart extends Client {
   }) : super(formatLocalpart: false);
 
   @override
-  Future<String> sendMessage(
-    String roomId,
+  Future<EventId> sendMessage(
+    RoomId roomId,
     String eventType,
     String txnId,
     Map<String, Object?> body,

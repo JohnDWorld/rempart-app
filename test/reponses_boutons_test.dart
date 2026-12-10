@@ -11,7 +11,7 @@ class _BaseFactice implements DatabaseApi {
 void main() {
   const moi = '@john:rempart.test';
   final room = Room(
-    id: '!sindri:rempart.test',
+    id: RoomId('!sindri:rempart.test'),
     client: Client('test', database: _BaseFactice()),
   );
 
@@ -25,8 +25,8 @@ void main() {
         type: EventTypes.Message,
         content: contenu,
         room: room,
-        eventId: '\$m${numero++}',
-        senderId: expediteur,
+        eventId: EventId('\$m${numero++}'),
+        senderId: UserId(expediteur),
         originServerTs: DateTime(2026, 11, 25),
         status: statut,
       );

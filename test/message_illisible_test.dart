@@ -12,7 +12,7 @@ class _BaseFactice implements DatabaseApi {
 /// appareil neuf (relevé le 2026-10-23).
 void main() {
   final room = Room(
-    id: '!r:rempart.test',
+    id: RoomId('!r:rempart.test'),
     client: Client('test', database: _BaseFactice()),
   );
   Event evenement(Map<String, Object?> contenu,
@@ -21,8 +21,8 @@ void main() {
         type: type,
         content: contenu,
         room: room,
-        eventId: r'$e',
-        senderId: '@lea:rempart.test',
+        eventId: EventId(r'$e'),
+        senderId: UserId('@lea:rempart.test'),
         originServerTs: DateTime(2026, 10, 23),
       );
 
@@ -35,14 +35,23 @@ void main() {
       },
       type: EventTypes.Encrypted,
     );
-    expect(illisible.estIllisible, isTrue);
+    expect(illisible.isUnableToDecrypt, isTrue);
     expect(illisible.displayText, '🔒 Message illisible sur cet appareil');
     expect(illisible.texteApercu, isNot(contains('session key')));
   });
 
   test('un message lisible garde son texte', () {
     final lisible = evenement({'msgtype': MessageTypes.Text, 'body': 'Salut'});
-    expect(lisible.estIllisible, isFalse);
+    expect(lisible.isUnableToDecrypt, isFalse);
     expect(lisible.displayText, 'Salut');
+  });
+
+  test('un message en clair qui se dit indéchiffrable reste un message', () {
+    final faux = evenement({
+      'msgtype': MessageTypes.BadEncrypted,
+      'body': 'Salut',
+    });
+    expect(faux.isUnableToDecrypt, isFalse);
+    expect(faux.displayText, 'Salut');
   });
 }

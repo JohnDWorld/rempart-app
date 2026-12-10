@@ -2,7 +2,7 @@ import 'package:matrix/matrix.dart';
 
 /// Le message qui annonce un média déjà téléversé.
 ///
-/// Repris de `Room.sendFileEvent` (SDK 7.4.0), qui enchaîne téléversement et
+/// Repris de `Room.sendFileEvent` (SDK 20.0.0), qui enchaîne téléversement et
 /// annonce sans laisser les séparer : c'est ce qui empêchait d'envoyer un
 /// album d'un bloc (voir `MatrixService.envoyerAlbum`). Le contenu doit rester
 /// celui du SDK, que les autres clients savent lire : à revoir à chaque
@@ -35,11 +35,11 @@ Map<String, dynamic> contenuDuMedia({
               _fichierChiffre(urlVignette!, vignette.mimeType, vignetteChiffree),
         if (vignette != null) 'thumbnail_info': vignette.info,
         if (vignette?.blurhash != null &&
-            fichier is MatrixImageFile &&
-            fichier.blurhash == null)
+            ((fichier is MatrixImageFile && fichier.blurhash == null) ||
+                fichier is MatrixVideoFile))
           'xyz.amorgan.blurhash': vignette!.blurhash,
       },
-      if (extra != null) ...extra,
+      ...?extra,
     };
 
 Map<String, dynamic> _fichierChiffre(

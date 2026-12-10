@@ -44,7 +44,7 @@ class _PdfFactice extends ApercuPdf {
 /// application (relevé le 2026-10-22).
 void main() {
   final room = Room(
-    id: '!r:rempart.test',
+    id: RoomId('!r:rempart.test'),
     client: Client('test', database: _BaseFactice()),
   );
   Event fichier(String nom, String mime) => Event(
@@ -56,8 +56,8 @@ void main() {
           'info': {'mimetype': mime, 'size': 105392},
         },
         room: room,
-        eventId: r'$f',
-        senderId: '@fafnir:rempart.test',
+        eventId: EventId(r'$f'),
+        senderId: UserId('@fafnir:rempart.test'),
         originServerTs: DateTime(2026, 10, 22),
       );
 

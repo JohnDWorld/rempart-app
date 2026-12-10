@@ -95,7 +95,7 @@ Future<ApercuNotification?> _apercuDuPush({
     if (!client.isLogged()) return null;
 
     final evenement = await client.getEventByPushNotification(
-      PushNotification(roomId: roomId, eventId: eventId),
+      PushNotification(roomId: RoomId(roomId), eventId: EventId(eventId)),
       // Ne rien écrire depuis cet isolate : l'application au premier plan peut
       // tenir la même base, et une écriture concurrente est le seul moyen
       // d'abîmer quelque chose ici. La synchronisation normale rattrapera.
@@ -116,7 +116,7 @@ Future<ApercuNotification?> _apercuDuPush({
       // annoncer toutes celles qui s'échangent entre les autres ferait un
       // vacarme dont personne ne veut. En cas de doute (cible introuvable,
       // réseau absent), on se tait plutôt que de déranger pour rien.
-      final vise = await evenement.room.getEventById(cible);
+      final vise = await evenement.room.getEventById(EventId(cible));
       if (vise == null || vise.senderId != client.userID) return null;
       return composerApercu(
         texte: 'a réagi $symbole à votre message',

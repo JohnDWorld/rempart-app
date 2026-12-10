@@ -125,7 +125,7 @@ class _Personne extends ConsumerWidget {
     return ListTile(
       leading: UserAvatar(
         name: nom,
-        mxc: room.unsafeGetUserFromMemoryOrFallback(mxid).avatarUrl,
+        mxc: room.unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid)).avatarUrl,
         client: room.client,
         size: 36,
       ),

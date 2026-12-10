@@ -1713,7 +1713,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (resolu != null) return resolu;
 
     final memoire =
-        _timeline?.room.unsafeGetUserFromMemoryOrFallback(mxid).displayName;
+        _timeline?.room.unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid)).displayName;
     if (memoire != null && memoire.isNotEmpty) return memoire;
 
     return 'ce contact';

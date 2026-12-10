@@ -10,7 +10,7 @@ class _BaseFactice implements DatabaseApi {
 
 void main() {
   final room = Room(
-    id: '!salon:rempart.test',
+    id: RoomId('!salon:rempart.test'),
     client: Client('test', database: _BaseFactice()),
   );
 
@@ -18,8 +18,8 @@ void main() {
         type: EventTypes.Message,
         content: contenu,
         room: room,
-        eventId: r'$m',
-        senderId: '@elle:rempart.test',
+        eventId: EventId(r'$m'),
+        senderId: UserId('@elle:rempart.test'),
         originServerTs: DateTime(2026, 10, 4),
       );
 

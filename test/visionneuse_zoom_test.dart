@@ -27,15 +27,15 @@ class _BaseFactice implements DatabaseApi {
 /// filait vers sa voisine au lieu de s'agrandir (relevé le 2026-10-20).
 void main() {
   final room = Room(
-    id: '!r:rempart.test',
+    id: RoomId('!r:rempart.test'),
     client: Client('test', database: _BaseFactice()),
   );
   Event photo(String id) => Event(
         type: EventTypes.Message,
         content: {'msgtype': MessageTypes.Image, 'body': 'photo.png'},
         room: room,
-        eventId: id,
-        senderId: '@elle:rempart.test',
+        eventId: EventId(id),
+        senderId: UserId('@elle:rempart.test'),
         originServerTs: DateTime(2026, 10, 20),
       );
   final photos = [photo(r'$a'), photo(r'$b'), photo(r'$c')];

@@ -12,16 +12,19 @@ void main() {
   late ClientRempart client;
 
   Room salon(String id, {required bool chiffre}) {
-    final room = Room(id: id, client: client);
+    final room = Room(id: RoomId(id), client: client);
     if (chiffre) {
+      // Interne depuis le SDK 17 (`Room.states` en lecture seule) : un test
+      // n'a pas d'autre moyen de poser l'état de chiffrement sans serveur.
+      // ignore: invalid_use_of_internal_member
       room.setState(
         Event(
           type: EventTypes.Encryption,
           content: {'algorithm': Client.supportedGroupEncryptionAlgorithms.first},
           stateKey: '',
           room: room,
-          eventId: r'$chiffrement',
-          senderId: '@createur:rempart.test',
+          eventId: EventId(r'$chiffrement'),
+          senderId: UserId('@createur:rempart.test'),
           originServerTs: DateTime(2026),
         ),
       );
@@ -41,7 +44,7 @@ void main() {
       // démarré : le contenu tel quel, sous son type d'origine.
       expect(
         () => client.sendMessage(
-          '!chiffre:rempart.test',
+          RoomId('!chiffre:rempart.test'),
           EventTypes.Message,
           'txn1',
           {'msgtype': 'm.text', 'body': 'secret'},
@@ -56,7 +59,7 @@ void main() {
         // Le client n'a pas de serveur : l'appel échoue plus loin, mais PAS
         // sur le refus, ce qui prouve qu'il a été admis.
         await expectLater(
-          client.sendMessage('!chiffre:rempart.test', type, 'txn-$type', {}),
+          client.sendMessage(RoomId('!chiffre:rempart.test'), type, 'txn-$type', {}),
           throwsA(isNot(isA<ChiffrementIndisponible>())),
         );
       }
@@ -66,7 +69,7 @@ void main() {
   test("un salon non chiffré (robot sans clés) n'est pas concerné", () async {
     salon('!clair:rempart.test', chiffre: false);
     await expectLater(
-      client.sendMessage('!clair:rempart.test', EventTypes.Message, 'txn2', {
+      client.sendMessage(RoomId('!clair:rempart.test'), EventTypes.Message, 'txn2', {
         'msgtype': 'm.text',
         'body': '/start',
       }),

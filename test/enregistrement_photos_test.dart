@@ -12,7 +12,7 @@ void main() {
   const moi = '@moi:rempart.test';
   final activation = DateTime(2026, 9, 30, 12);
   final room = Room(
-    id: '!salon:rempart.test',
+    id: RoomId('!salon:rempart.test'),
     client: Client('test', database: _BaseFactice()),
   );
 
@@ -25,8 +25,8 @@ void main() {
         type: EventTypes.Message,
         content: {'msgtype': type, 'body': 'photo.jpg'},
         room: room,
-        eventId: r'$e',
-        senderId: auteur,
+        eventId: EventId(r'$e'),
+        senderId: UserId(auteur),
         originServerTs: le ?? activation.add(const Duration(minutes: 1)),
       );
 

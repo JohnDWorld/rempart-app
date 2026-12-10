@@ -124,7 +124,7 @@ class _AddMembersScreenState extends ConsumerState<AddMembersScreen> {
         : ref.watch(profileSearchProvider(_query));
     final membres =
         ref.watch(roomMembersProvider(widget.roomId)).value ?? const [];
-    final dejaLa = membres.map((m) => m.id).toSet()..addAll(_invites);
+    final dejaLa = membres.map<String>((m) => m.id).toSet()..addAll(_invites);
     final matrixService = ref.watch(matrixServiceProvider);
     final chiffre = ref.watch(roomProvider(widget.roomId))?.encrypted ?? false;
 

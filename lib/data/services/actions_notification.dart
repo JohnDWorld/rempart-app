@@ -20,7 +20,7 @@ Future<bool> executerActionNotification(
   required String roomId,
   String? texte,
 }) async {
-  final room = client.getRoomById(roomId);
+  final room = client.getRoomById(RoomId(roomId));
   if (room == null) return false;
   String? dernier;
   if (action == actionRepondre) {
@@ -32,12 +32,12 @@ Future<bool> executerActionNotification(
   } else {
     // Le dernier événement selon le serveur : la base d'un client éphémère
     // peut avoir des heures de retard sur la conversation.
-    final page = await client.getRoomEvents(roomId, Direction.b, limit: 1);
+    final page = await client.getRoomEvents(RoomId(roomId), Direction.b, limit: 1);
     dernier = page.chunk.firstOrNull?.eventId;
     if (dernier == null) return true;
   }
   try {
-    await room.setReadMarker(dernier, mRead: dernier);
+    await room.setReadMarker(EventId(dernier), mRead: dernier);
   } catch (e) {
     // Un accusé manqué ne doit pas faire passer une réponse partie pour perdue.
     debugPrint('Notification: accusé de lecture non posé ($e)');

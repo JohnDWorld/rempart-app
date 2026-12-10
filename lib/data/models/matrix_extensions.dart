@@ -86,7 +86,7 @@ extension RoomHelpers on Room {
     final contactMxid = otherUserMxid;
     if (contactMxid != null) {
       final memberName =
-          unsafeGetUserFromMemoryOrFallback(contactMxid).displayName;
+          unsafeGetUserFromMemoryOrFallback(UserId(contactMxid)).displayName;
       if (memberName != null && memberName.isNotEmpty) return memberName;
       return _extractLocalpart(contactMxid) ?? contactMxid;
     }
@@ -287,9 +287,6 @@ extension EventHelpers on Event {
     return estUnIdentifiant(nom, senderId) ? null : nom;
   }
 
-  /// Message chiffré dont cet appareil n'a pas la clé.
-  bool get estIllisible => messageType == MessageTypes.BadEncrypted;
-
   /// Obtient le texte à afficher
   String get displayText {
     if (redacted) return 'Message supprimé';
@@ -299,7 +296,7 @@ extension EventHelpers on Event {
     // différence de ceux d'avant l'arrivée dans le groupe, que le fil masque :
     // sa clé peut encore arriver d'un autre appareil du compte, et le SDK le
     // déchiffre alors de lui-même.
-    if (estIllisible) return '🔒 Message illisible sur cet appareil';
+    if (isUnableToDecrypt) return '🔒 Message illisible sur cet appareil';
     return libelleBouton ?? plaintextBody;
   }
 

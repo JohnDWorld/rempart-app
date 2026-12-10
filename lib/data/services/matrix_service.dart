@@ -11,7 +11,6 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 import '../../core/constants/matrix_constants.dart';
 import '../../core/plateforme.dart';
 import '../../core/utils/activite.dart';
-import '../../core/utils/deconnexion.dart';
 import '../../core/utils/demandes.dart';
 import '../../core/utils/dimensions_image.dart';
 import '../../core/utils/reactions.dart';
@@ -341,7 +340,7 @@ class MatrixService {
         }
         _markedDirect.add(room.id);
         try {
-          await room.addToDirectChat(contact);
+          await room.addToDirectChat(UserId(contact));
           debugPrint('Matrix: room marquée directe (${room.id} <- $contact)');
         } catch (e) {
           debugPrint('Matrix: échec marquage direct ${room.id}: $e');
@@ -446,10 +445,10 @@ class MatrixService {
     // Restaurer la session avec le token
     await _client!.init(
       newToken: accessToken,
-      newUserID: userId,
+      newUserID: UserId(userId),
       newHomeserver: Uri.parse(MatrixConstants.homeserver),
       newDeviceName: nomDeCetAppareil(),
-      newDeviceID: deviceId,
+      newDeviceID: DeviceId(deviceId),
     );
   }
 
@@ -740,7 +739,7 @@ class MatrixService {
               session: uia.session,
               password: matrixPassword,
               identifier: AuthenticationUserIdentifier(
-                user: client.userID!.localpart!,
+                user: client.userID!.localpart,
               ),
             ),
           );
@@ -819,58 +818,9 @@ class MatrixService {
       } catch (e) {
         debugPrint('Matrix: self-sign échoué: $e');
       }
-      await _apresSignature();
       return recoveryKey;
     } finally {
       await uiaSub.cancel();
-    }
-  }
-
-  /// Ce qui suit la signature de cette session par le coffre.
-  ///
-  /// Le SDK envoie la signature au serveur sans mettre à jour sa copie locale
-  /// des clés : la session se croyait encore inconnue jusqu'à la synchro
-  /// suivante, ou plus. Deux effets, relevés le 2026-10-23 à une connexion
-  /// sur la version web :
-  /// - la demande de confirmation à un autre appareil partait quand même
-  ///   (`sessionAConfirmer`) ;
-  /// - les aperçus de la liste restaient vides. Le SDK va chercher les clés
-  ///   des derniers messages au moment où le coffre lui confie la clé de la
-  ///   sauvegarde (`KeyManager`, `setCacheCallback`), mais seulement si la
-  ///   session est déjà reconnue (`maybeAutoRequest` exige
-  ///   `!isUnknownSession`) : le coffre s'ouvrant AVANT la signature, la
-  ///   demande était sautée une fois pour toutes, et chaque conversation ne se
-  ///   déchiffrait qu'en l'ouvrant.
-  ///
-  /// On relit donc ses propres clés tout de suite, puis on refait la demande.
-  Future<void> _apresSignature() async {
-    final client = _client;
-    final keyManager = client?.encryption?.keyManager;
-    if (client == null || keyManager == null) return;
-    try {
-      final miennes = client.userDeviceKeys[client.userID];
-      if (miennes != null) {
-        miennes.outdated = true;
-        await client.updateUserDeviceKeys();
-      }
-      if (client.isUnknownSession) return;
-      for (final room in client.rooms) {
-        final dernier = room.lastEvent;
-        if (dernier == null ||
-            dernier.type != EventTypes.Encrypted ||
-            dernier.content['can_request_session'] != true) {
-          continue;
-        }
-        final session = dernier.content.tryGet<String>('session_id');
-        if (session == null) continue;
-        keyManager.maybeAutoRequest(
-          room.id,
-          session,
-          dernier.content.tryGet<String>('sender_key'),
-        );
-      }
-    } catch (e) {
-      debugPrint('Matrix: clés des derniers messages non redemandées ($e)');
     }
   }
 
@@ -1045,7 +995,7 @@ class MatrixService {
 
     try {
       await client.uiaRequestBackground(
-        (auth) => client.deleteDevice(deviceId, auth: auth),
+        (auth) => client.deleteDevice(DeviceId(deviceId), auth: auth),
       );
     } finally {
       await uiaSub.cancel();
@@ -1071,28 +1021,25 @@ class MatrixService {
   /// Le SDK vide aussi les messages déjà reçus de cette personne : c'est
   /// exactement ce qu'on attend d'un blocage après un harcèlement.
   Future<void> bloquerUtilisateur(String mxid) async {
-    await _client?.ignoreUser(mxid);
+    await _client?.ignoreUser(UserId(mxid));
   }
 
   Future<void> debloquerUtilisateur(String mxid) async {
-    await _client?.unignoreUser(mxid);
+    await _client?.unignoreUser(UserId(mxid));
   }
 
   /// Accepte une demande. Un tête-à-tête entre alors dans `m.direct`, et les
   /// invitations suivantes de la même personne passeront d'office.
   Future<void> accepterDemande(Room room) async {
     // `join` du SDK inscrit déjà un tête-à-tête dans `m.direct` avant de
-    // rejoindre.
-    final attente = _client?.waitForRoomInSync(room.id, join: true);
-    await room.join();
-    // Attendre que la synchronisation confirme : juste après l'appel, le SDK
-    // tient encore le salon pour « invité », et l'écran de conversation,
-    // ouvert dans la foulée, renvoyait aussitôt à l'accueil (essai du
-    // 2026-09-28). Borné : passé ce délai, la conversation s'ouvre au pire
-    // un peu tôt, jamais bloquée.
-    await attente?.timeout(const Duration(seconds: 10), onTimeout: () {
-      return SyncUpdate(nextBatch: '');
-    });
+    // rejoindre. Il attend aussi que la synchronisation confirme : sans
+    // cela, le SDK tient encore le salon pour « invité », et l'écran de
+    // conversation, ouvert dans la foulée, renvoyait aussitôt à l'accueil
+    // (essai du 2026-09-28). Borné : passé ce délai, la conversation s'ouvre
+    // au pire un peu tôt, jamais bloquée.
+    await room
+        .join(waitForSync: true)
+        .timeout(const Duration(seconds: 10), onTimeout: () {});
   }
 
   /// Refuse sans rien dire : l'autre voit seulement l'invitation déclinée,
@@ -1131,20 +1078,14 @@ class MatrixService {
     String eventId, {
     required String motif,
   }) async {
-    await _client?.reportEvent(roomId, eventId, reason: motif, score: -100);
+    await _client?.reportEvent(RoomId(roomId), EventId(eventId), reason: motif);
   }
 
-  /// Déconnexion, qui ne reste jamais suspendue (voir
-  /// [deconnecterSansSeBloquer]).
+  /// Déconnexion
   Future<void> logout() async {
     final client = _client;
     if (client == null || !client.isLogged()) return;
-    await deconnecterSansSeBloquer(
-      deconnexionSdk: client.logout,
-      fermerSurLeServeur: () =>
-          client.request(RequestType.POST, '/client/v3/logout'),
-      effacerLocal: client.clear,
-    );
+    await client.logout();
   }
 
   /// Dispose le service
@@ -1164,7 +1105,7 @@ class MatrixService {
   List<Room> get rooms => _client?.rooms ?? [];
 
   /// Récupère une room par ID
-  Room? getRoom(String roomId) => _client?.getRoomById(roomId);
+  Room? getRoom(String roomId) => _client?.getRoomById(RoomId(roomId));
 
   /// Ce compte sait-il lire un salon chiffré, autrement dit a-t-il des clés ?
   ///
@@ -1212,7 +1153,7 @@ class MatrixService {
       // prochaine ouverture.
       if (existant.directChatMatrixID != userId) {
         try {
-          await existant.addToDirectChat(userId);
+          await existant.addToDirectChat(UserId(userId));
         } catch (e) {
           debugPrint('MatrixService: m.direct non mis à jour ($e)');
         }
@@ -1224,7 +1165,7 @@ class MatrixService {
     // `m.direct` en ne regardant QUE notre propre appartenance, et
     // ressusciterait ainsi la room morte qu'on vient justement d'écarter.
     return _client!.startDirectChat(
-      userId,
+      UserId(userId),
       enableEncryption: encrypted,
       skipExistingChat: true,
     );
@@ -1273,7 +1214,7 @@ class MatrixService {
   Future<bool> _contactEncoreLa(Room room, String userId) async {
     try {
       final membre = await room.requestUser(
-        userId,
+        UserId(userId),
         ignoreErrors: true,
         requestProfile: false,
       );
@@ -1307,7 +1248,7 @@ class MatrixService {
     return _client!.createRoom(
       name: name,
       topic: topic,
-      invite: inviteUserIds,
+      invite: inviteUserIds?.map(UserId.new).toList(),
       preset:
           isPublic ? CreateRoomPreset.publicChat : CreateRoomPreset.privateChat,
       visibility: isPublic ? Visibility.public : Visibility.private,
@@ -1331,7 +1272,7 @@ class MatrixService {
 
   /// Quitte une room
   Future<void> leaveRoom(String roomId) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room != null) {
       await room.leave();
       // Forcer la suppression de la room du cache local
@@ -1369,7 +1310,7 @@ class MatrixService {
     Timeline? timeline,
   ) async {
     final client = _client;
-    final room = client?.getRoomById(roomId);
+    final room = client?.getRoomById(RoomId(roomId));
     if (client == null || room == null) return;
 
     final plan = planReaction(
@@ -1380,7 +1321,7 @@ class MatrixService {
     );
     if (plan.envoyer) await room.sendReaction(message.eventId, symbole);
     for (final id in plan.retirer) {
-      await room.redactEvent(id);
+      await room.redactEvent(EventId(id));
     }
   }
 
@@ -1421,9 +1362,9 @@ class MatrixService {
 
   /// Invite un utilisateur dans une room
   Future<void> inviteToRoom(String roomId, String userId) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room != null) {
-      await room.invite(userId);
+      await room.invite(UserId(userId));
     }
   }
 
@@ -1437,7 +1378,7 @@ class MatrixService {
   /// groupe ne doit pas bloquer la suppression pendant des minutes.
   Future<List<String>> mediasDuGroupe(String roomId,
       {int maxPages = 10}) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return const [];
 
     final medias = <String>{};
@@ -1492,7 +1433,7 @@ class MatrixService {
   /// Renvoie les membres qui n'ont pas pu être retirés (droits égaux aux
   /// siens) : l'appelant doit le dire, sinon la suppression semblerait totale.
   Future<List<String>> supprimerGroupe(String roomId) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return const [];
 
     final restants = <String>[];
@@ -1516,19 +1457,19 @@ class MatrixService {
 
   /// Renomme une room (nom affiché du groupe).
   Future<void> renommerRoom(String roomId, String nom) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room != null) await room.setName(nom);
   }
 
   /// Change le sujet d'une room.
   Future<void> changerSujetRoom(String roomId, String sujet) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room != null) await room.setDescription(sujet);
   }
 
   /// Change l'avatar d'une room. `null` retire la photo.
   Future<void> changerAvatarRoom(String roomId, MatrixFile? fichier) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return;
     await room.setAvatar(fichier == null ? null : await _sansTraces(fichier));
   }
@@ -1539,15 +1480,15 @@ class MatrixService {
     String userId,
     int niveau,
   ) async {
-    final room = _client!.getRoomById(roomId);
-    if (room != null) await room.setPower(userId, niveau);
+    final room = _client!.getRoomById(RoomId(roomId));
+    if (room != null) await room.setPower(UserId(userId), niveau);
   }
 
   /// Expulse un utilisateur d'une room
   Future<void> kickFromRoom(String roomId, String userId) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room != null) {
-      await room.kick(userId);
+      await room.kick(UserId(userId));
     }
   }
 
@@ -1557,7 +1498,7 @@ class MatrixService {
 
   /// Envoie un message texte
   Future<String?> sendTextMessage(String roomId, String message) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return null;
 
     // parseCommands: false -> les messages commençant par « / » (ex. /ping vers
@@ -1572,7 +1513,7 @@ class MatrixService {
     required String message,
     required Event replyTo,
   }) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return null;
 
     final eventId = await room.sendTextEvent(
@@ -1588,7 +1529,7 @@ class MatrixService {
     required String roomId,
     required MatrixFile file,
   }) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return null;
     _exigerChiffrement(room);
 
@@ -1625,7 +1566,7 @@ class MatrixService {
     required String libelle,
     String? questionId,
   }) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return null;
     // `sendEvent` et non `sendTextEvent` : le second ne sait pas porter de
     // champ supplémentaire. Il évite au passage l'interprétation des
@@ -1668,7 +1609,7 @@ class MatrixService {
     String mimeType = 'audio/mp4',
     String nom = 'message vocal.m4a',
   }) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return null;
     _exigerChiffrement(room);
 
@@ -1716,7 +1657,7 @@ class MatrixService {
     String? caption,
     String? albumId,
   }) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return null;
     _exigerChiffrement(room);
 
@@ -1753,7 +1694,7 @@ class MatrixService {
     String? legende,
     void Function(int prets)? auFil,
   }) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return 0;
     _exigerChiffrement(room);
 
@@ -1973,15 +1914,15 @@ class MatrixService {
     required String eventId,
     required String newContent,
   }) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return;
 
-    final event = await room.getEventById(eventId);
+    final event = await room.getEventById(EventId(eventId));
     if (event == null) return;
 
     await event.room.sendTextEvent(
       newContent,
-      editEventId: eventId,
+      editEventId: EventId(eventId),
     );
   }
 
@@ -2009,7 +1950,7 @@ class MatrixService {
 
   /// Charge l'historique des messages
   Future<void> loadMoreMessages(String roomId, {int historyCount = 50}) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return;
 
     final timeline = await room.getTimeline();
@@ -2018,11 +1959,11 @@ class MatrixService {
 
   /// Marque les messages comme lus
   Future<void> markAsRead(String roomId) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return;
 
     await room.setReadMarker(
-      room.lastEvent?.eventId ?? '',
+      EventId(room.lastEvent?.eventId ?? ''),
       mRead: room.lastEvent?.eventId,
     );
   }
@@ -2033,7 +1974,7 @@ class MatrixService {
 
   /// Envoie l'indicateur "en train d'écrire"
   Future<void> setTyping(String roomId, {required bool isTyping}) async {
-    final room = _client!.getRoomById(roomId);
+    final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return;
 
     await room.setTyping(isTyping, timeout: isTyping ? 30000 : null);
@@ -2048,7 +1989,7 @@ class MatrixService {
     required bool actif,
   }) async {
     final client = _client!;
-    final room = client.getRoomById(roomId);
+    final room = client.getRoomById(RoomId(roomId));
     if (room == null) return;
 
     final destinataires = {
@@ -2170,7 +2111,7 @@ class MatrixService {
   /// Obtient le nom d'affichage d'un utilisateur
   Future<String?> getUserDisplayName(String userId) async {
     try {
-      final profile = await _client!.getProfileFromUserId(userId);
+      final profile = await _client!.getProfileFromUserId(UserId(userId));
       return profile.displayName;
     } catch (e) {
       debugPrint('Erreur récupération profil: $e');
@@ -2181,7 +2122,7 @@ class MatrixService {
   /// Obtient l'avatar d'un utilisateur
   Future<Uri?> getUserAvatarUrl(String userId) async {
     try {
-      final profile = await _client!.getProfileFromUserId(userId);
+      final profile = await _client!.getProfileFromUserId(UserId(userId));
       return profile.avatarUrl;
     } catch (e) {
       debugPrint('Erreur récupération avatar: $e');

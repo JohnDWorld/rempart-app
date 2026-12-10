@@ -319,7 +319,7 @@ class MessageBubble extends ConsumerWidget {
                                                       : colorScheme.onSurface,
                                                   fontStyle: affiche
                                                               .isDeleted ||
-                                                          affiche.estIllisible
+                                                          affiche.isUnableToDecrypt
                                                       ? FontStyle.italic
                                                       : FontStyle.normal,
                                                 ),
@@ -1049,7 +1049,7 @@ class _QuiAReagi extends ConsumerWidget {
     return ListTile(
       leading: UserAvatar(
         name: nom,
-        mxc: room.unsafeGetUserFromMemoryOrFallback(mxid).avatarUrl,
+        mxc: room.unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid)).avatarUrl,
         client: room.client,
         size: 40,
       ),

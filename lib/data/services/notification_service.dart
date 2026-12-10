@@ -731,7 +731,7 @@ class NotificationService {
         if (MatrixService.instance.estUnDeMesBots(event.senderId)) return;
         final cible = event.cibleReaction;
         if (cible == null) return;
-        final vise = await room.getEventById(cible);
+        final vise = await room.getEventById(matrix.EventId(cible));
         if (vise == null || vise.senderId != room.client.userID) return;
         if (!afficherContenu) {
           await _afficherNeutre(room.id);
