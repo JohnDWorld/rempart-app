@@ -61,7 +61,7 @@ class EnregistrementPhotos {
   /// Demande l'accès à la galerie puis active. Faux si l'accès est refusé.
   Future<bool> activer() async {
     if (!disponible) return false;
-    if (!await Gal.requestAccess(toAlbum: true)) return false;
+    if (!await Gal.requestPermission(toAlbum: true)) return false;
     final maintenant = DateTime.now();
     _depuis = maintenant;
     final prefs = await SharedPreferences.getInstance();

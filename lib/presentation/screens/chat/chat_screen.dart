@@ -750,19 +750,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         return _versMatrixFiles([if (choisi != null) choisi]);
 
       case _SourcePieceJointe.fichier:
-        // withData : sur mobile les octets ne sont pas chargés par défaut, or
-        // le SDK Matrix ne sait envoyer qu'à partir des octets.
-        final resultat = await FilePicker.platform.pickFiles(
-          withData: true,
-          allowMultiple: true,
-        );
+        // Le SDK Matrix ne sait envoyer qu'à partir des octets.
+        final choisis = await FilePicker.pickFiles();
         return [
-          for (final fichier in resultat?.files ?? const <PlatformFile>[])
-            if (fichier.bytes != null)
-              matrix.MatrixFile.fromMimeType(
-                bytes: fichier.bytes!,
-                name: fichier.name,
-              ),
+          for (final fichier in choisis)
+            matrix.MatrixFile.fromMimeType(
+              bytes: await fichier.readAsBytes(),
+              name: fichier.name,
+            ),
         ];
     }
   }
@@ -1035,10 +1030,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _enregistrerSous(matrix.Event event) async {
     try {
       final fichier = await event.downloadAndDecryptAttachment();
-      final chemin = await FilePicker.platform.saveFile(
+      final chemin = await FilePicker.saveFile(
         dialogTitle: 'Enregistrer',
         fileName: _nomSur(event),
         bytes: fichier.bytes,
+        mimeType: fichier.mimeType,
       );
       if (chemin != null) _signaler('Fichier enregistré.');
     } catch (e) {

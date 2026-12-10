@@ -65,12 +65,11 @@ class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
   Future<void> _telecharger() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final chemin = await FilePicker.platform.saveFile(
+      final chemin = await FilePicker.saveFile(
         dialogTitle: 'Enregistrer la clé de récupération',
         fileName: 'cle-recuperation-rempart.txt',
         bytes: Uint8List.fromList(utf8.encode(_contenu)),
-        type: FileType.custom,
-        allowedExtensions: ['txt'],
+        mimeType: 'text/plain',
       );
       if (!mounted) return;
       // null : l'utilisateur a refermé le sélecteur. Rien à signaler, il n'a

@@ -20,7 +20,9 @@ plugins {
 
 android {
     namespace = "com.sovereign.rempart_app"
-    compileSdk = flutter.compileSdkVersion
+    // 37 et non flutter.compileSdkVersion (36) : androidx.core 1.19, tiré par
+    // flutter_local_notifications 23, refuse de compiler en dessous.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

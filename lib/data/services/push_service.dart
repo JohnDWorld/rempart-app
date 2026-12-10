@@ -218,9 +218,17 @@ class PushService {
   }
 
   /// Jeton FCM de cet appareil, ou null si FCM n'est pas utilisable ici.
+  ///
+  /// `getToken` et `onTokenRefresh` sont dépréciés depuis firebase_messaging
+  /// 17 au profit de `register()` / `onRegistered`, qui rendent un autre
+  /// identifiant : l'identifiant d'installation Firebase (FID), adressé par
+  /// l'envoi direct de FCM. Sygnal, lui, pousse vers le jeton FCM : changer
+  /// d'identifiant sans lui couperait les notifications. Le jeton reste donc
+  /// la clé du pusher, tant que la bibliothèque le fournit.
   Future<String?> _jetonFcmCourant() async {
     if (!await _assurerFirebase()) return null;
     try {
+      // ignore: deprecated_member_use
       return await FirebaseMessaging.instance.getToken();
     } catch (e) {
       debugPrint('Push: jeton FCM indisponible ($e)');
@@ -244,6 +252,8 @@ class PushService {
         return false;
       }
 
+      // Jeton déprécié mais voulu : voir _jetonFcmCourant.
+      // ignore: deprecated_member_use
       final jeton = await messagerie.getToken();
       if (jeton == null) {
         debugPrint('Push: aucun jeton FCM (Play Services absent ?)');
@@ -257,7 +267,9 @@ class PushService {
           eventId: message.data['event_id'] as String?,
         ));
       });
-      // Le jeton peut tourner sans intervention : le pusher doit suivre.
+      // Le jeton peut tourner sans intervention : le pusher doit suivre
+      // (déprécié mais voulu, voir _jetonFcmCourant).
+      // ignore: deprecated_member_use
       messagerie.onTokenRefresh.listen(
         (nouveau) => unawaited(_declarerPusher(
           pushkey: nouveau,

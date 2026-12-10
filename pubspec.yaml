@@ -1,7 +1,7 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+148
+version: 1.0.0+149
 environment:
   sdk: '>=3.3.0 <4.0.0'
 
@@ -29,47 +29,34 @@ dependencies:
   # ===========================================
   # NAVIGATION
   # ===========================================
-  go_router: ^17.3.0
+  go_router: ^18.2.0
 
   # ===========================================
   # STOCKAGE LOCAL
   # ===========================================
-  flutter_secure_storage: ^10.3.1
+  flutter_secure_storage: ^11.2.0
   shared_preferences: ^2.2.2
-  hive_flutter: ^1.1.0
   sqflite: ^2.3.0
   path_provider: ^2.1.1
 
   # ===========================================
   # UI/UX
   # ===========================================
-  cupertino_icons: ^1.0.6
+  cupertino_icons: ^2.0.0
   flutter_svg: ^2.0.9
-  cached_network_image: ^3.3.1
-  shimmer: ^3.0.0
   # Scroll par index : sauter à un message précis depuis la recherche
   # (ListView.builder ne sait pas viser un index, les bulles ayant des hauteurs
   # variables).
   scrollable_positioned_list: ^0.3.8
 
   # ===========================================
-  # FORMULAIRES
-  # ===========================================
-  flutter_form_builder: ^10.2.0
-  form_builder_validators: ^11.0.0
-
-  # ===========================================
   # UTILITAIRES
   # ===========================================
   intl: any
-  equatable: ^2.0.5
-  dartz: ^0.10.1
-  uuid: ^4.3.3
-  logger: ^2.0.2+1
   matrix: ^20.0.0
   vodozemac: ^0.10.0 # crypto E2E (types + init)
   flutter_vodozemac: ^0.10.0 # build/chargement de la lib native vodozemac
-  package_info_plus: ^9.0.1 # version installee, comparee au manifeste de maj
+  package_info_plus: ^10.2.2 # version installee, comparee au manifeste de maj
   # Analyse du `formatted_body` Matrix (sous-ensemble HTML) pour le rendu des
   # messages : blocs de code, citations, emphases. Déjà tiré par le SDK Matrix,
   # déclaré ici parce qu'on l'utilise directement.
@@ -79,9 +66,7 @@ dependencies:
   # CONFIGURATION ENVIRONNEMENT
   # ===========================================
   flutter_dotenv: ^6.0.1
-  # share_plus reste en 12.x : la 13.x exige win32 ^6, incompatible avec
-  # file_picker (win32 ^5.9). win32 ne concerne que les builds Windows.
-  share_plus: ^12.0.0
+  share_plus: ^13.3.1
   url_launcher: ^6.3.2
   # Deja tire par supabase_flutter : declare ici pour lire les liens de
   # contact (voir lien_contact_entrant.dart), a la version qu'il impose.
@@ -95,29 +80,29 @@ dependencies:
   # l'implementation Android elle-meme : voir `main.dart`.
   image_picker_android: ^0.8.13
   image_picker_platform_interface: ^2.11.1
-  file_picker: ^10.3.3 # documents et fichiers quelconques
+  file_picker: ^13.6.1 # documents et fichiers quelconques
   # Enregistrement dans la galerie du telephone : sans lui, une photo recue ne
   # peut que se partager, jamais se garder.
-  gal: ^2.3.3
+  gal: ^3.0.1
   # Lecture des videos dans la conversation. `web` sert a la version
   # navigateur, ou la video dechiffree passe par un lien en memoire (Blob).
   video_player: ^2.14.0
   # Vignette d'une video a l'envoi, par les outils natifs (sans FFmpeg).
-  fc_native_video_thumbnail: ^3.0.1
+  fc_native_video_thumbnail: ^4.0.0
   web: ^1.1.1
 
   # ===========================================
   # NOTIFICATIONS
   # ===========================================
-  flutter_local_notifications: ^22.2.0 # affichage des notifications
+  flutter_local_notifications: ^23.0.4
   # UnifiedPush : push souverain sans Google FCM. Le telephone recoit via un
   # distributeur (ntfy) relie au serveur Rempart.
   unifiedpush: ^6.2.0
-  flutter_foreground_task: ^10.0.0
-  sentry_flutter: ^9.7.0 # rapports de plantage vers GlitchTip (auto-heberge)
+  flutter_foreground_task: ^11.0.3
+  sentry_flutter: ^10.7.0 # rapports de plantage vers GlitchTip (auto-heberge)
 
-  firebase_core: ^4.12.1
-  firebase_messaging: ^16.4.3
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.0
   crypto: ^3.0.7
