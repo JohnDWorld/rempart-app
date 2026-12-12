@@ -23,6 +23,7 @@ import '../../../core/mouvement.dart';
 import '../../../core/plateforme.dart';
 import '../../../core/telechargement.dart';
 import '../../../core/utils/activite.dart';
+import '../../../core/utils/brouillon.dart';
 import '../../../core/utils/groupe_album.dart';
 import '../../../core/utils/reponse_bouton.dart';
 import '../../../data/models/bot.dart';
@@ -30,6 +31,7 @@ import '../../../data/models/matrix_extensions.dart';
 import '../../../data/models/user_bot.dart';
 import '../../../data/providers/emoji_jaime.dart';
 import '../../../data/providers/providers.dart';
+import '../../../data/services/brouillons.dart';
 import '../../../data/services/compression_image.dart';
 import '../../../data/services/compression_video.dart';
 import '../../../data/services/enregistreur_vocal.dart';
@@ -104,13 +106,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _itemPositionsListener = ItemPositionsListener.create();
   final _searchController = TextEditingController();
 
-  /// Le texte de la barre de saisie : un lien partagé seul l'y attend, et ce
-  /// qu'on a tapé devient la légende d'une pièce jointe.
-  late final _saisie = TextEditingController(
-    text: widget.partage?.fichiers.isEmpty ?? false
-        ? widget.partage?.texte
-        : null,
-  );
+  /// Le texte de la barre de saisie : le brouillon laissé ici, ou un lien
+  /// partagé seul, et ce qu'on a tapé devient la légende d'une pièce jointe.
+  /// Rempli par [_restaurerSaisie].
+  late final _saisie = TextEditingController();
   matrix.Event? _replyTo;
   matrix.Timeline? _timeline;
 
@@ -162,7 +161,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void initState() {
     super.initState();
-    _retour = AppLifecycleListener(onResume: _auRetour);
+    _restaurerSaisie();
+    _saisie.addListener(_surSaisie);
+    // Le brouillon est écrit sans attendre son délai quand l'application
+    // quitte l'écran : passée en arrière-plan, elle peut être tuée sans que
+    // rien ne la prévienne.
+    _retour = AppLifecycleListener(
+      onResume: _auRetour,
+      onInactive: _enregistrerBrouillon,
+    );
     // Pas de notification pour la conversation qu'on est en train de lire.
     NotificationService.instance
         .ouvrirConversation(widget.conversationId, this);
@@ -191,9 +198,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _finSurvol?.cancel();
     _highlightTimer?.cancel();
     _searchController.dispose();
+    // Sortie de la conversation : le texte commencé est déjà retenu, il ne
+    // reste qu'à l'écrire sur l'appareil.
+    _saisie.removeListener(_surSaisie);
+    _enregistrerBrouillon();
     _saisie.dispose();
     _timeline?.cancelSubscriptions();
     super.dispose();
+  }
+
+  /// Ce que la barre de saisie porte à l'ouverture.
+  ///
+  /// Un texte partagé par une autre application passe devant : c'est
+  /// l'intention du moment, et il devient à son tour le brouillon. Sinon, le
+  /// message commencé ici, curseur en fin de texte pour reprendre la phrase là
+  /// où on l'a laissée.
+  void _restaurerSaisie() {
+    final partage = widget.partage;
+    final partageTexte =
+        partage != null && partage.fichiers.isEmpty ? partage.texte : null;
+    final texte =
+        partageTexte ?? Brouillons.instance.pour(widget.conversationId)?.texte;
+    if (texte == null || texte.isEmpty) return;
+    _saisie.value = TextEditingValue(
+      text: texte,
+      selection: TextSelection.collapsed(offset: texte.length),
+    );
+    // Le texte partagé devient le brouillon tout de suite, à la place de celui
+    // qu'il remplace dans la barre : sans cela, la citation du brouillon écarté
+    // se posait au-dessus d'un lien qui n'y répondait pas, et le lien
+    // disparaissait en quittant la conversation, le brouillon d'avant n'ayant
+    // jamais changé.
+    if (partageTexte != null) {
+      Brouillons.instance.definir(
+        widget.conversationId,
+        Brouillon(texte: partageTexte),
+      );
+    }
+  }
+
+  /// Le message cité que le brouillon gardait, remis au-dessus de la saisie.
+  ///
+  /// Il se cherche par son identifiant (la base locale, puis le serveur) :
+  /// l'événement lui-même ne se garde pas, et il peut être plus ancien que ce
+  /// que le fil a chargé. Sans texte, pas de citation à remettre : vider le
+  /// champ efface le brouillon tout entier.
+  Future<void> _restaurerCitation() async {
+    final id = Brouillons.instance.pour(widget.conversationId)?.reponseA;
+    final room = ref.read(roomProvider(widget.conversationId));
+    if (id == null || room == null || _saisie.text.trim().isEmpty) return;
+    try {
+      final cite = await room.getEventById(matrix.EventId(id));
+      // `_replyTo` déjà posé : on a répondu à un autre message entre-temps,
+      // c'est ce choix-là qui vaut.
+      if (!mounted || cite == null || _replyTo != null) return;
+      setState(() => _replyTo = cite);
+    } catch (e) {
+      debugPrint('ChatScreen: citation du brouillon introuvable ($e)');
+    }
+  }
+
+  /// Le texte tapé devient le brouillon de cette conversation, effacé dès que
+  /// le champ est vide : envoi, légende d'une pièce jointe, ou champ vidé à la
+  /// main. Rien ne part au serveur, le brouillon ne vit que sur l'appareil.
+  void _surSaisie() {
+    Brouillons.instance.definir(
+      widget.conversationId,
+      Brouillon(texte: _saisie.text, reponseA: _replyTo?.eventId),
+    );
+  }
+
+  void _enregistrerBrouillon() {
+    unawaited(Brouillons.instance.enregistrerMaintenant());
   }
 
   void _ouvrirRecherche() {
@@ -510,6 +586,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           _timeline = timeline;
         });
         unawaited(_marquerCommeLu());
+        unawaited(_restaurerCitation());
       }
     } catch (e) {
       debugPrint('ChatScreen: error loading timeline: $e');
@@ -522,6 +599,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _sendMessage(String content) async {
     final room = ref.read(roomProvider(widget.conversationId));
     if (room == null) return;
+
+    // Le message part : son brouillon n'a plus lieu d'être. Avant l'envoi et
+    // non après : hors réseau, `sendTextEvent` peut durer, et ce qu'on retape
+    // pendant ce temps est un nouveau brouillon qu'un effacement d'après coup
+    // emporterait.
+    Brouillons.instance.effacer(widget.conversationId);
 
     // parseCommands: false -> un message « /commande » (ex. vers un bot) est
     // envoyé tel quel, sans être intercepté comme commande client Matrix.
@@ -1213,10 +1296,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _setReplyTo(matrix.Event event) {
     setState(() => _replyTo = event);
+    // La citation fait partie du brouillon : sans cela, revenir dans la
+    // conversation rendait le texte sans ce à quoi il répondait.
+    _surSaisie();
   }
 
   void _cancelReply() {
     setState(() => _replyTo = null);
+    _surSaisie();
   }
 
   void _showMessageOptions(matrix.Event event) {

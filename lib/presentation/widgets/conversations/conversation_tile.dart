@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart' as matrix;
 
 import '../../../app/theme.dart';
+import '../../../core/utils/brouillon.dart';
 import '../../../data/models/matrix_extensions.dart';
+import '../../../data/providers/brouillons.dart';
 import '../../../data/providers/providers.dart';
 import '../adaptive/adaptive.dart';
 import '../common/deleted_account_badge.dart';
@@ -49,6 +51,10 @@ class ConversationTile extends ConsumerWidget {
     // une conversation qu'on quitte à l'instant reste en gras jusqu'au sync
     // suivant, comme si l'ouverture n'avait pas compté.
     final dernierLu = ref.watch(derniersLusProvider)[room.id];
+    // Un message commencé et non envoyé prend la place du dernier message,
+    // comme sur WhatsApp : ce qui reste à finir compte plus que ce qui est
+    // déjà lu. `select` pour ne redessiner que la tuile concernée.
+    final brouillon = ref.watch(brouillonsProvider.select((b) => b[room.id]));
     final hasUnread = room.unreadCount > 0 &&
         (dernierLu == null || room.lastEvent?.eventId != dernierLu);
 
@@ -136,18 +142,10 @@ class ConversationTile extends ConsumerWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              room.lastMessageText,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: hasUnread
-                                    ? theme.colorScheme.onSurface
-                                    : theme.colorScheme.onSurfaceVariant,
-                                fontWeight: hasUnread
-                                    ? FontWeight.w500
-                                    : FontWeight.w400,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            child: _Apercu(
+                              brouillon: brouillon,
+                              dernierMessage: room.lastMessageText,
+                              enGras: hasUnread,
                             ),
                           ),
                           if (hasUnread) ...[
@@ -297,6 +295,61 @@ class ConversationTile extends ConsumerWidget {
     } else {
       return DateFormat.MMMd('fr').format(dateTime);
     }
+  }
+}
+
+/// Ce que la ligne dit de la conversation : le brouillon s'il y en a un, le
+/// dernier message sinon.
+///
+/// « Brouillon : » porte la couleur d'accent et non celle du texte : c'est ce
+/// qui distingue d'un coup d'oeil le message qu'on a commencé de celui qu'on a
+/// reçu, sans lire la ligne entière.
+class _Apercu extends StatelessWidget {
+  const _Apercu({
+    required this.brouillon,
+    required this.dernierMessage,
+    required this.enGras,
+  });
+
+  final Brouillon? brouillon;
+  final String dernierMessage;
+  final bool enGras;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: enGras
+          ? theme.colorScheme.onSurface
+          : theme.colorScheme.onSurfaceVariant,
+      fontWeight: enGras ? FontWeight.w500 : FontWeight.w400,
+    );
+
+    // Copie locale : un champ public ne se promeut pas en non-nul.
+    final commence = brouillon;
+    if (commence == null) {
+      return Text(
+        dernierMessage,
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: prefixeBrouillon,
+            style: style?.copyWith(color: theme.colorScheme.primary),
+          ),
+          TextSpan(text: commence.apercu),
+        ],
+      ),
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 }
 

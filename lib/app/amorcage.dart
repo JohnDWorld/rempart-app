@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../data/services/archive_service.dart';
+import '../data/services/brouillons.dart';
 import '../data/services/matrix_service.dart';
 import '../data/services/push_service.dart';
 import '../data/services/reinitialisation_e2e.dart';
@@ -26,6 +27,9 @@ abstract final class Amorcage {
     // distributeur de push absent) ne doit pas retenir l'application sur son
     // écran de démarrage. Mieux vaut ouvrir en mode dégradé que ne pas ouvrir.
     await _tenter('archives', ArchiveService.instance.init);
+    // Avant Matrix, donc avant la liste des conversations : un brouillon
+    // relu après coup n'y apparaîtrait qu'au rafraîchissement suivant.
+    await _tenter('brouillons', Brouillons.instance.charger);
     // Avant Matrix : le premier fil affiché doit déjà connaître la coupure,
     // sinon il montre une fois les messages qu'on vient de renoncer à lire.
     await _tenter('coupure E2E', ReinitialisationE2e.charger);

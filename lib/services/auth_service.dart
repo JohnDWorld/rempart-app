@@ -13,6 +13,7 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 import '../core/plateforme.dart';
 import '../core/utils/derivation_mot_de_passe.dart';
 import '../data/services/bot_gateway_service.dart';
+import '../data/services/brouillons.dart';
 import '../data/services/matrix_service.dart';
 import '../data/services/push_service.dart';
 import '../data/services/sync_arriere_plan_service.dart';
@@ -657,6 +658,10 @@ class AuthService {
 
   /// Déconnexion (Supabase + Matrix)
   Future<void> signOut() async {
+    // Les messages commencés et non envoyés appartiennent au compte qui part :
+    // du texte en clair, qui n'a rien à faire sur l'appareil après lui.
+    await _oublierLesBrouillons();
+
     // Déconnexion Matrix
     try {
       await MatrixService.instance.logout();
@@ -714,12 +719,23 @@ class AuthService {
   /// plus, rester connecté dessus n'aurait aucun sens.
   Future<void> deleteAccount() async {
     await BotGatewayService().deleteAccount();
+    await _oublierLesBrouillons();
     try {
       await MatrixService.instance.logout();
     } catch (e) {
       debugPrint('Suppression: déconnexion Matrix ignorée ($e)');
     }
     await _client.auth.signOut();
+  }
+
+  /// Best-effort : un brouillon qui résiste ne doit pas retenir la
+  /// déconnexion, dont le reste importe davantage.
+  Future<void> _oublierLesBrouillons() async {
+    try {
+      await Brouillons.instance.vider();
+    } catch (e) {
+      debugPrint('Déconnexion: brouillons non effacés ($e)');
+    }
   }
 }
 
