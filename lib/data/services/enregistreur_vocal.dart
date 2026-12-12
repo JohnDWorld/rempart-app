@@ -166,6 +166,23 @@ class EnregistreurVocal {
               ? AudioInterruptionMode.none
               // ignore: avoid_redundant_argument_values
               : AudioInterruptionMode.pause,
+          // Le micro qui disparaît en plein message ne doit pas interrompre
+          // l'enregistrement, il doit le poursuivre ailleurs.
+          //
+          // Option apparue avec record 7.2.0, dont le défaut (`pause`) est
+          // exactement le piège que ce fichier combat depuis deux allers et
+          // retours : le paquet mettrait l'enregistrement en pause tout seul,
+          // or Rempart ne reprend que sur un retour à l'écran
+          // (`AppLifecycleListener`) et son chronomètre, lui, continuerait de
+          // compter. Le vocal partirait tronqué, avec la bonne durée annoncée,
+          // et rien ne le dirait : la signature même du défaut de 2026-09-05.
+          //
+          // `follow` garde un enregistrement continu dans le même fichier. Il
+          // peut en théorie finir sur un autre micro que celui du téléphone,
+          // mais sans liaison SCO (`manageBluetooth: false`) le micro d'un kit
+          // Bluetooth n'est pas une entrée disponible : une voix entière vaut
+          // mieux qu'une moitié de message.
+          audioRouteChange: AudioRouteChangeMode.follow,
           // MediaRecorder plutot que le chemin AudioRecord + MediaCodec.
           //
           // Le paquet le dit de ses deux implementations : l'avancee « unlocks

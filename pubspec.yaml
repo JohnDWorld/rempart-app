@@ -1,7 +1,7 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+152
+version: 1.0.0+153
 environment:
   sdk: '>=3.3.0 <4.0.0'
 
@@ -109,7 +109,7 @@ dependencies:
   crypto: ^3.0.7
   pointycastle: ^4.0.0
   http: ^1.6.0
-  record: ^7.1.1
+  record: ^7.2.0
   audioplayers: ^6.8.1
   flutter_image_compress: ^2.5.1
   flutter_tts: ^4.2.5
