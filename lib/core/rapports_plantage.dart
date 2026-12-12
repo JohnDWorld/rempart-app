@@ -49,6 +49,12 @@ Future<void> lancerAvecRapportsDePlantage(
         // Aucune mesure de performance : on ne veut que les plantages, et
         // chaque transaction serait un aller-retour réseau de plus.
         ..tracesSampleRate = 0.0
+        // Ni sessions : le SDK en ouvre une à chaque lancement (identifiant,
+        // version, durée), c'est-à-dire un compte des usages qui ne dit rien
+        // d'un plantage. La politique de confidentialité ne promet que des
+        // rapports d'erreur et aucune mesure d'audience, et le formulaire
+        // « Sécurité des données » du Play Store en dépend.
+        ..enableAutoSessionTracking = false
         // Journaux et métriques sont toujours actifs depuis le SDK 10, sans
         // interrupteur : un journal porterait le texte qu'on lui donne. Rien
         // n'en produit aujourd'hui (seule l'API explicite le fait), et ce
