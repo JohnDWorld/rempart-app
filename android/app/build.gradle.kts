@@ -31,10 +31,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         // Identifiant definitif, tire du domaine rempart-messenger.fr (le tiret
@@ -75,6 +71,14 @@ android {
                 if (signatureDisponible) "release" else "debug",
             )
         }
+    }
+}
+
+// Hors du bloc `android` : le Kotlin que tire le plugin Gradle de Flutter
+// 3.50 (2.4.x) refuse l'ancien `kotlinOptions` (script qui ne compile plus).
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

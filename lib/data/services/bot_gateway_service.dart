@@ -144,7 +144,7 @@ class BotGatewayService {
       '/v1/createBot',
       <String, dynamic>{
         'name': name,
-        if (username != null) 'username': username,
+        'username': ?username,
       },
     );
     return CreatedBot.fromJson(data);

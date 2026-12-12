@@ -125,7 +125,7 @@ class _FeuilleLegendeState extends State<FeuilleLegende> {
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             itemCount: nombre,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(width: 8),
                             itemBuilder: (context, i) =>
                                 _vignette(_fichiers[i]),

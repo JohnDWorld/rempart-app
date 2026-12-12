@@ -743,11 +743,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
       case _SourcePieceJointe.camera:
         final choisi = await picker.pickImage(source: ImageSource.camera);
-        return _versMatrixFiles([if (choisi != null) choisi]);
+        return _versMatrixFiles([?choisi]);
 
       case _SourcePieceJointe.video:
         final choisi = await picker.pickVideo(source: ImageSource.camera);
-        return _versMatrixFiles([if (choisi != null) choisi]);
+        return _versMatrixFiles([?choisi]);
 
       case _SourcePieceJointe.fichier:
         // Le SDK Matrix ne sait envoyer qu'à partir des octets.
@@ -841,7 +841,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     try {
       final aEnvoyer = [
         for (final fichier in fichiers)
-          choix.hauteQualite ? fichier : await _allege(fichier, limite),
+          if (choix.hauteQualite) fichier else await _allege(fichier, limite),
       ];
       if (total == 1) {
         await service.sendFile(

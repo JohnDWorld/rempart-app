@@ -111,7 +111,7 @@ class GroupInfoScreen extends ConsumerWidget {
               membres.when(
                 data: (liste) => '${liste.length} membres',
                 loading: () => 'Membres',
-                error: (_, __) => 'Membres',
+                error: (_, _) => 'Membres',
               ),
               style: Theme.of(context).textTheme.titleSmall,
             ),

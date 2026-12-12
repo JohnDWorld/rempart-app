@@ -280,10 +280,10 @@ class AuthService {
       // (voir la page, `rempart-backend/web/adresse-confirmee.html`).
       emailRedirectTo: 'https://rempart-messenger.fr/adresse-confirmee.html',
       data: {
-        if (displayName != null) 'display_name': displayName,
+        'display_name': ?displayName,
         // Le déclencheur `handle_new_user` le reprend s'il est permis et
         // libre, et en tire un au hasard sinon : jamais l'adresse e-mail.
-        if (username != null) 'username': username,
+        'username': ?username,
         cleVersionMotDePasse: 2,
       },
     );

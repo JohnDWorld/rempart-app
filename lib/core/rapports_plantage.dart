@@ -54,8 +54,8 @@ Future<void> lancerAvecRapportsDePlantage(
         // n'en produit aujourd'hui (seule l'API explicite le fait), et ce
         // filet garantit qu'un appel futur, ou un paquet tiers, n'en
         // enverra pas.
-        ..beforeSendLog = ((_, __) => null)
-        ..beforeSendMetric = ((_, __) => null)
+        ..beforeSendLog = ((_, _) => null)
+        ..beforeSendMetric = ((_, _) => null)
         ..beforeSend = _retirerLesTracesPersonnelles;
     },
     appRunner: demarrer,

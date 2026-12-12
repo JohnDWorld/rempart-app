@@ -1,9 +1,10 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+153
+version: 1.0.0+154
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
 
 dependencies:
   # Traduit les libelles fournis par Flutter lui-meme : « Coller », « Tout
@@ -89,7 +90,7 @@ dependencies:
   video_player: ^2.14.0
   # Vignette d'une video a l'envoi, par les outils natifs (sans FFmpeg).
   fc_native_video_thumbnail: ^4.0.0
-  web: ^1.1.1
+  web: ^1.1.2
 
   # ===========================================
   # NOTIFICATIONS
@@ -103,8 +104,8 @@ dependencies:
 
   firebase_core: ^5.2.0
   firebase_messaging: ^17.1.0
-  # 4.0.1 exige Dart 3.13 ; dessin du code dans widgets/common/code_qr.dart
-  qr: ^4.0.0
+  # Dessin du code dans widgets/common/code_qr.dart
+  qr: ^4.0.1
   mobile_scanner: ^7.4.0
   crypto: ^3.0.7
   pointycastle: ^4.0.0

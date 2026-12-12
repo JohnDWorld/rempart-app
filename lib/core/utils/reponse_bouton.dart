@@ -17,7 +17,7 @@ Map<String, Object> contenuReponseBouton({
       'msgtype': 'm.text',
       'body': valeur,
       'fr.rempart.libelle_bouton': libelle,
-      if (questionId != null) 'fr.rempart.reponse_a': questionId,
+      'fr.rempart.reponse_a': ?questionId,
     };
 
 /// Ce que j'ai déjà répondu aux boutons de ce fil : l'identifiant du message

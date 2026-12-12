@@ -240,7 +240,7 @@ class _ApercuFichierState extends State<ApercuFichier> {
               _defilementFige ? const NeverScrollableScrollPhysics() : null,
           padding: const EdgeInsets.all(12),
           itemCount: total,
-          separatorBuilder: (_, __) => const SizedBox(height: 12),
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, index) => _PagePdf(
             rendu: _rendues.putIfAbsent(
               index,
