@@ -71,6 +71,7 @@ void main() {
     WidgetTester tester,
     Event event, {
     ApercuPdf pdf = const _PdfFactice(),
+    List<Event>? charges,
   }) async {
     final enregistres = <Event>[];
     await tester.pumpWidget(
@@ -79,7 +80,10 @@ void main() {
           event: event,
           onEnregistrer: enregistres.add,
           onPartager: (_) {},
-          charger: (_) async => Uint8List(8),
+          charger: (e) async {
+            charges?.add(e);
+            return Uint8List(8);
+          },
           pdf: pdf,
         ),
       ),
@@ -114,9 +118,12 @@ void main() {
   testWidgets('un autre fichier montre sa fiche, et s’enregistre',
       (tester) async {
     final evenement = fichier('archives.zip', 'application/zip');
-    final enregistres = await ouvrir(tester, evenement);
+    final charges = <Event>[];
+    final enregistres = await ouvrir(tester, evenement, charges: charges);
 
     expect(find.text('archives.zip'), findsNWidgets(2));
+    // La fiche ne demande que le nom et la taille : rien n'est téléchargé.
+    expect(charges, isEmpty);
     expect(page('Page '), findsNothing);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Enregistrer'));

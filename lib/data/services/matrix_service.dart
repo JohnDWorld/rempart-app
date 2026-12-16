@@ -22,6 +22,7 @@ import 'client_rempart.dart';
 import 'compression_image.dart';
 import 'contenu_media.dart';
 import 'enregistrement_photos.dart';
+import 'fichier_en_flux.dart';
 import 'notification_service.dart';
 import 'statut_presence.dart';
 
@@ -1656,6 +1657,7 @@ class MatrixService {
     required MatrixFile file,
     String? caption,
     String? albumId,
+    void Function(int envoyes, int total)? progression,
   }) async {
     final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return null;
@@ -1666,6 +1668,11 @@ class MatrixService {
       if (texte.isNotEmpty) 'body': texte,
       if (albumId != null) 'fr.rempart.album': {'id': albumId},
     };
+    if (file is FichierSurDisque) {
+      return room.sendEvent(
+        await _televerserEnFlux(room, file, extra, progression),
+      );
+    }
     final (aEnvoyer, vignette) = await _preparerMedia(file);
     return room.sendFileEvent(
       aEnvoyer,
@@ -1693,6 +1700,7 @@ class MatrixService {
     required List<MatrixFile> fichiers,
     String? legende,
     void Function(int prets)? auFil,
+    void Function(int envoyes, int total)? progression,
   }) async {
     final room = _client!.getRoomById(RoomId(roomId));
     if (room == null) return 0;
@@ -1704,14 +1712,23 @@ class MatrixService {
     Object? panne;
     for (final fichier in fichiers) {
       try {
-        final (media, vignette) = await _preparerMedia(fichier);
         final txid = room.client.generateUniqueTransactionId();
+        final extra = {
+          if (contenus.isEmpty && texte.isNotEmpty) 'body': texte,
+          'fr.rempart.album': {'id': albumId},
+        };
+        if (fichier is FichierSurDisque) {
+          contenus.add((
+            txid,
+            await _televerserEnFlux(room, fichier, extra, progression),
+          ));
+          auFil?.call(contenus.length);
+          continue;
+        }
+        final (media, vignette) = await _preparerMedia(fichier);
         contenus.add((
           txid,
-          await _televerser(room, media, vignette, txid, {
-            if (contenus.isEmpty && texte.isNotEmpty) 'body': texte,
-            'fr.rempart.album': {'id': albumId},
-          }),
+          await _televerser(room, media, vignette, txid, extra),
         ));
         auFil?.call(contenus.length);
       } catch (e) {
@@ -1808,6 +1825,42 @@ class MatrixService {
       vignette: vignette,
       urlVignette: urlVignette,
       vignetteChiffree: vignetteChiffree,
+      extra: extra,
+    );
+  }
+
+  /// Un document lu sur le disque, chiffré et téléversé en flux
+  /// (`televerserEnFlux`), puis le message qui l'annoncera.
+  ///
+  /// Un APK de 110 Mo passait par la mémoire trois ou quatre fois (lecture,
+  /// chiffrement d'un bloc, copie de la requête) ; ici, un mégaoctet à la
+  /// fois. Sans écho local pendant le téléversement : la bulle paraît à
+  /// l'annonce, et le bandeau d'envoi montre la progression en attendant.
+  /// La limite du serveur est vérifiée avant, comme le fait le SDK.
+  Future<Map<String, dynamic>> _televerserEnFlux(
+    Room room,
+    FichierSurDisque fichier,
+    Map<String, dynamic> extra,
+    void Function(int envoyes, int total)? progression,
+  ) async {
+    final client = room.client;
+    final limite = await limiteEnvoi();
+    if (limite != null && fichier.size > limite) {
+      throw FileTooBigMatrixException(fichier.size, limite);
+    }
+    final (url, chiffre) = await televerserEnFlux(
+      serveur: client.homeserver!,
+      jeton: client.accessToken!,
+      fichier: fichier,
+      chiffrer: room.encrypted && client.fileEncryptionEnabled,
+      progression: progression == null
+          ? null
+          : (envoyes) => progression(envoyes, fichier.size),
+    );
+    return contenuDuMedia(
+      fichier: fichier,
+      url: url,
+      chiffre: chiffre,
       extra: extra,
     );
   }

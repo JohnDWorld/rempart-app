@@ -46,7 +46,11 @@ class ApercuFichier extends StatefulWidget {
 }
 
 class _ApercuFichierState extends State<ApercuFichier> {
-  late final Future<Uint8List> _octets = widget.charger(widget.event);
+  /// Seul un PDF se télécharge pour l'aperçu : pour un autre fichier, la
+  /// fiche n'a besoin que du nom et de la taille. Un APK de 110 Mo passait en
+  /// entier par la mémoire rien que pour les afficher.
+  late final Future<Uint8List>? _octets =
+      _estPdf ? widget.charger(widget.event) : null;
 
   /// Le PDF déposé pour le moteur d'Android, effacé à la fermeture.
   String? _chemin;
@@ -75,7 +79,7 @@ class _ApercuFichierState extends State<ApercuFichier> {
   void initState() {
     super.initState();
     if (_estPdf && widget.pdf.disponible) {
-      _pages = _octets.then((octets) async {
+      _pages = _octets!.then((octets) async {
         final chemin = _chemin = await widget.pdf.deposer(octets);
         return widget.pdf.nombreDePages(chemin);
       })
@@ -127,32 +131,34 @@ class _ApercuFichierState extends State<ApercuFichier> {
           ),
         ],
       ),
-      body: FutureBuilder<Uint8List>(
-        future: _octets,
-        builder: (context, octets) {
-          if (octets.hasError) {
-            return _fiche(null, remarque: 'Téléchargement impossible.');
-          }
-          final donnees = octets.data;
-          if (donnees == null) return const _Attente();
-          final pages = _pages;
-          if (pages == null) return _fiche(donnees);
-          return FutureBuilder<int>(
-            future: pages,
-            builder: (context, nombre) {
-              if (nombre.hasError) {
-                return _fiche(
-                  donnees,
-                  remarque: 'Aperçu impossible : PDF protégé ou abîmé.',
-                );
+      body: _octets == null
+          ? _fiche(null)
+          : FutureBuilder<Uint8List>(
+            future: _octets,
+            builder: (context, octets) {
+              if (octets.hasError) {
+                return _fiche(null, remarque: 'Téléchargement impossible.');
               }
-              final total = nombre.data;
-              if (total == null) return const _Attente();
-              return _pagesPdf(total);
+              final donnees = octets.data;
+              if (donnees == null) return const _Attente();
+              final pages = _pages;
+              if (pages == null) return _fiche(donnees);
+              return FutureBuilder<int>(
+                future: pages,
+                builder: (context, nombre) {
+                  if (nombre.hasError) {
+                    return _fiche(
+                      donnees,
+                      remarque: 'Aperçu impossible : PDF protégé ou abîmé.',
+                    );
+                  }
+                  final total = nombre.data;
+                  if (total == null) return const _Attente();
+                  return _pagesPdf(total);
+                },
+              );
             },
-          );
-        },
-      ),
+          ),
     );
   }
 

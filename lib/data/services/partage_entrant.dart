@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart' as matrix;
 
 import '../../core/plateforme.dart';
+import 'fichier_en_flux.dart';
 
 /// Un fichier reçu d'une autre application, copié dans le cache par Android.
 class FichierPartage {
@@ -27,12 +27,14 @@ class Partage {
   final String? texte;
 
   /// Les fichiers, prêts à passer par le chemin d'envoi habituel.
+  /// Un document partagé (un APK depuis le gestionnaire de fichiers) reste
+  /// sur le disque jusqu'à l'envoi, qui le lit en flux (`fichierAEnvoyer`).
   Future<List<matrix.MatrixFile>> versMatrixFiles() async => [
         for (final fichier in fichiers)
-          matrix.MatrixFile.fromMimeType(
-            bytes: await File(fichier.chemin).readAsBytes(),
-            name: fichier.nom,
-            mimeType: fichier.type,
+          await fichierAEnvoyer(
+            fichier.chemin,
+            nom: fichier.nom,
+            mime: fichier.type,
           ),
       ];
 }

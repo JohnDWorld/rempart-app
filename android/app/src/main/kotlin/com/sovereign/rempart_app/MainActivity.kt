@@ -1,5 +1,6 @@
 package com.sovereign.rempart_app
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -32,6 +33,12 @@ class MainActivity : FlutterActivity() {
 
     /** Previent Flutter qu'un partage vient d'arriver, application ouverte. */
     private var canalPartage: MethodChannel? = null
+
+    /**
+     * L'enregistrement en attente du choix de l'utilisateur ("enregistrerSous"
+     * du canal rempart/fichier) : le fichier source et la reponse a rendre.
+     */
+    private var enregistrement: Pair<String, MethodChannel.Result>? = null
 
     /**
      * Le focus audio pris le temps d'un vocal (voir "focusAudio"). L'ecouteur
@@ -113,6 +120,36 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val marges = vue.rootWindowInsets ?: return
         if (!marges.isVisible(WindowInsets.Type.ime())) vue.onApplyWindowInsets(marges)
+    }
+
+    /**
+     * Retour de "Enregistrer sous" : le fichier dechiffre est copie vers le
+     * document choisi, hors du fil principal (une centaine de mega-octets).
+     * Rend l'adresse du document, ou null si l'utilisateur a renonce.
+     */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != DEMANDE_ENREGISTREMENT) return
+        val (chemin, reponse) = enregistrement ?: return
+        enregistrement = null
+        val cible = data?.data
+        if (resultCode != RESULT_OK || cible == null) {
+            reponse.success(null)
+            return
+        }
+        Thread {
+            val resultat = runCatching {
+                contentResolver.openOutputStream(cible, "w")!!.use { sortie ->
+                    File(chemin).inputStream().use { it.copyTo(sortie, 1 shl 16) }
+                }
+            }
+            runOnUiThread {
+                resultat.fold(
+                    { reponse.success(cible.toString()) },
+                    { reponse.error("copie", it.message, null) },
+                )
+            }
+        }.start()
     }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -201,6 +238,54 @@ class MainActivity : FlutterActivity() {
                 }
             }.start()
         }
+        // Enregistrer un fichier recu, deja dechiffre sur le disque, puis
+        // l'ouvrir (FichiersAndroid, fichier_en_flux.dart). FilePicker.saveFile
+        // ne prend que des octets, qui passaient en entier par le canal puis
+        // par la memoire de Java : ici, la copie se fait par flux.
+        MethodChannel(engine.dartExecutor.binaryMessenger, "rempart/fichier")
+            .setMethodCallHandler { appel, reponse ->
+                val mime = appel.argument<String>("mime") ?: "application/octet-stream"
+                when (appel.method) {
+                    "enregistrerSous" -> {
+                        val chemin = appel.argument<String>("chemin")
+                        if (chemin == null || enregistrement != null) {
+                            reponse.error("occupe", null, null)
+                            return@setMethodCallHandler
+                        }
+                        enregistrement = chemin to reponse
+                        startActivityForResult(
+                            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = mime
+                                putExtra(Intent.EXTRA_TITLE, appel.argument<String>("nom"))
+                            },
+                            DEMANDE_ENREGISTREMENT,
+                        )
+                    }
+                    // Le document vient d'etre cree par le systeme a notre
+                    // demande : Rempart peut en preter la lecture. Pour un APK,
+                    // l'installateur exige en plus que Rempart ait le droit
+                    // d'installer des applications, qu'Android demande alors.
+                    "ouvrir" -> {
+                        val intention = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(Uri.parse(appel.argument<String>("adresse")), mime)
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_ACTIVITY_NEW_TASK,
+                            )
+                        }
+                        reponse.success(
+                            try {
+                                startActivity(intention)
+                                true
+                            } catch (e: ActivityNotFoundException) {
+                                false
+                            },
+                        )
+                    }
+                    else -> reponse.notImplemented()
+                }
+            }
         // Transcription d'un vocal, sur l'appareil seulement (Transcription).
         MethodChannel(engine.dartExecutor.binaryMessenger, "rempart/transcription")
             .setMethodCallHandler { appel, reponse ->
@@ -405,5 +490,9 @@ class MainActivity : FlutterActivity() {
                 else -> reponse.notImplemented()
             }
         }
+    }
+
+    private companion object {
+        const val DEMANDE_ENREGISTREMENT = 4217
     }
 }

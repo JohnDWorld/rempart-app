@@ -35,6 +35,7 @@ import '../../../data/services/brouillons.dart';
 import '../../../data/services/compression_image.dart';
 import '../../../data/services/compression_video.dart';
 import '../../../data/services/enregistreur_vocal.dart';
+import '../../../data/services/fichier_en_flux.dart';
 import '../../../data/services/lecteur_vocal.dart';
 import '../../../data/services/lecture_voix.dart';
 import '../../../data/services/matrix_service.dart' show EnvoiInterrompu;
@@ -138,6 +139,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   /// Où en est un envoi groupé, pour le bandeau ; null pour un seul média.
   String? _etapeEnvoi;
+
+  /// Part téléversée du document en cours (`FichierSurDisque`), de 0 à 1,
+  /// pour la barre du bandeau ; null quand rien ne se mesure.
+  double? _progressionEnvoi;
 
   /// Fichiers collés ou déposés dans le navigateur ; sans effet ailleurs.
   late final void Function() _arreterFichiersEntrants;
@@ -834,14 +839,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         return _versMatrixFiles([?choisi]);
 
       case _SourcePieceJointe.fichier:
-        // Le SDK Matrix ne sait envoyer qu'à partir des octets.
         final choisis = await FilePicker.pickFiles();
         return [
           for (final fichier in choisis)
-            matrix.MatrixFile.fromMimeType(
-              bytes: await fichier.readAsBytes(),
-              name: fichier.name,
-            ),
+            // Un document reste sur le disque jusqu'à l'envoi, qui le lit en
+            // flux (`fichierAEnvoyer`). Le web n'a pas de chemin : il garde
+            // les octets.
+            if (fichier.path case final chemin? when !estWeb)
+              await fichierAEnvoyer(chemin, nom: fichier.name)
+            else
+              matrix.MatrixFile.fromMimeType(
+                bytes: await fichier.readAsBytes(),
+                name: fichier.name,
+              ),
         ];
     }
   }
@@ -922,6 +932,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _etapeEnvoi = total > 1 ? "Préparation de l'envoi · 0 sur $total" : null;
     });
     final service = ref.read(matrixServiceProvider);
+    void suivre(int envoyes, int taille) {
+      if (!mounted || taille == 0) return;
+      setState(() {
+        _progressionEnvoi = envoyes / taille;
+        if (total == 1) {
+          _etapeEnvoi = 'Envoi · ${100 * envoyes ~/ taille} % · '
+              '${CompressionImage.poidsLisible(envoyes)} sur '
+              '${CompressionImage.poidsLisible(taille)}';
+        }
+      });
+    }
+
     try {
       final aEnvoyer = [
         for (final fichier in fichiers)
@@ -932,12 +954,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           roomId: widget.conversationId,
           file: aEnvoyer.single,
           caption: choix.legende,
+          progression: suivre,
         );
       } else {
         await service.envoyerAlbum(
           roomId: widget.conversationId,
           fichiers: aEnvoyer,
           legende: choix.legende,
+          progression: suivre,
           auFil: (prets) {
             if (!mounted) return;
             setState(() {
@@ -962,6 +986,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         setState(() {
           _envoiPieceJointe = false;
           _etapeEnvoi = null;
+          _progressionEnvoi = null;
         });
       }
     }
@@ -997,6 +1022,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     matrix.MatrixFile fichier,
     int? limite,
   ) async {
+    if (fichier is FichierSurDisque) return fichier;
     if (fichier.mimeType.startsWith('video/')) {
       return _allegeVideo(fichier, limite);
     }
@@ -1065,11 +1091,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// temporaire. Renvoie null en cas d'échec (le message est déjà affiché).
   Future<File?> _fichierTemporaire(matrix.Event event) async {
     try {
-      final matrixFile = await event.downloadAndDecryptAttachment();
       final dossier = await getTemporaryDirectory();
-      final chemin = '${dossier.path}/${_nomSur(event)}';
-      final fichier = File(chemin);
-      await fichier.writeAsBytes(matrixFile.bytes);
+      final fichier = File('${dossier.path}/${_nomSur(event)}');
+      await _telechargerAvecSuivi(event, fichier);
       return fichier;
     } catch (e) {
       _signaler('Téléchargement impossible : $e');
@@ -1112,6 +1136,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// proposait pas d'enregistrer sur le téléphone : une facture reçue d'un
   /// agent ne pouvait aller que dans une autre application.
   Future<void> _enregistrerSous(matrix.Event event) async {
+    if (estAndroid) return _enregistrerSousAndroid(event);
+    // ponytail: iOS passe encore par les octets en mémoire
+    // (`FilePicker.saveFile`) ; un pont natif comme sur Android le jour où
+    // l'on y reçoit de gros fichiers.
     try {
       final fichier = await event.downloadAndDecryptAttachment();
       final chemin = await FilePicker.saveFile(
@@ -1123,6 +1151,94 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (chemin != null) _signaler('Fichier enregistré.');
     } catch (e) {
       _signaler('Enregistrement impossible : $e');
+    }
+  }
+
+  /// Android : le fichier est téléchargé et déchiffré en flux dans le
+  /// dossier de l'application, copié par le système là où l'utilisateur le
+  /// veut, puis effacé. Une fois enregistré, « Ouvrir » le confie à
+  /// l'application qu'Android propose (l'installateur pour un APK, si
+  /// Rempart a le droit d'installer des applications).
+  ///
+  /// Le dossier des fichiers et non le cache, que le système vide quand la
+  /// place manque, fichier ouvert compris (piège des vidéos).
+  Future<void> _enregistrerSousAndroid(matrix.Event event) async {
+    final dossier = Directory(
+      '${(await getApplicationSupportDirectory()).path}/enregistrement',
+    );
+    try {
+      if (await dossier.exists()) await dossier.delete(recursive: true);
+      await dossier.create(recursive: true);
+      final nom = _nomSur(event);
+      final fichier = File('${dossier.path}/$nom');
+      await _telechargerAvecSuivi(event, fichier);
+      final mime = event.attachmentMimetype;
+      final adresse = await FichiersAndroid.enregistrerSous(
+        fichier.path,
+        nom: nom,
+        mime: mime,
+      );
+      if (adresse == null || !mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Fichier enregistré.'),
+          action: SnackBarAction(
+            label: 'Ouvrir',
+            onPressed: () async {
+              if (!await FichiersAndroid.ouvrir(adresse, mime)) {
+                _signaler('Aucune application ne sait ouvrir ce fichier.');
+              }
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      _signaler('Enregistrement impossible : $e');
+    } finally {
+      if (await dossier.exists()) await dossier.delete(recursive: true);
+    }
+  }
+
+  /// Télécharge la pièce jointe dans [destination], déchiffrée en flux. Au
+  /// delà de 5 Mo, un bandeau dit où en est le téléchargement : un APK de
+  /// 100 Mo prend une minute sur un réseau mobile. Le bandeau passe par le
+  /// messager de l'application, il reste donc visible par-dessus l'aperçu.
+  Future<void> _telechargerAvecSuivi(
+    matrix.Event event,
+    File destination,
+  ) async {
+    final total = event.infoMap.tryGet<int>('size') ?? 0;
+    if (total < 5 << 20) return telechargerPieceJointe(event, destination);
+    final recus = ValueNotifier<int>(0);
+    final bandeau = ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(hours: 1),
+        content: ValueListenableBuilder<int>(
+          valueListenable: recus,
+          builder: (context, n, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Téléchargement · ${100 * n ~/ total} % · '
+                '${CompressionImage.poidsLisible(n)} sur '
+                '${CompressionImage.poidsLisible(total)}',
+              ),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: n / total),
+            ],
+          ),
+        ),
+      ),
+    );
+    try {
+      await telechargerPieceJointe(
+        event,
+        destination,
+        progression: (n, _) => recus.value = n,
+      );
+    } finally {
+      bandeau.close();
     }
   }
 
@@ -2479,20 +2595,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       width: double.infinity,
       color: theme.colorScheme.surfaceContainerHighest,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator.adaptive(strokeWidth: 2),
+          Row(
+            children: [
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator.adaptive(strokeWidth: 2),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                _etapeEnvoi ?? 'Envoi de la pièce jointe...',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          Text(
-            _etapeEnvoi ?? 'Envoi de la pièce jointe...',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
+          // Un gros document prend une minute ou plus : la barre dit qu'il
+          // avance, et combien il reste.
+          if (_progressionEnvoi case final part?) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: part),
+          ],
         ],
       ),
     );
