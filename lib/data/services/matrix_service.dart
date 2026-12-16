@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as flutter_vod;
@@ -13,6 +14,7 @@ import '../../core/plateforme.dart';
 import '../../core/utils/activite.dart';
 import '../../core/utils/demandes.dart';
 import '../../core/utils/dimensions_image.dart';
+import '../../core/utils/envois_en_attente.dart';
 import '../../core/utils/reactions.dart';
 import '../../core/utils/reponse_bouton.dart';
 import '../models/matrix_extensions.dart';
@@ -85,16 +87,19 @@ class MatrixService {
     // Sur le web, ni sqflite ni chemin de fichier : le SDK bascule tout seul
     // sur IndexedDB quand on ne lui donne pas de base. Lui passer une base
     // SQLite ferait lever `path_provider` avant même l'ouverture.
-    // Sur téléphone, `BaseRempart` tient en mémoire le cache d'envoi des
-    // médias, que le SDK garde déjà ainsi sur le web (voir sa documentation).
+    // Sur téléphone, `BaseRempart` garde sur le disque le fichier des médias
+    // en attente d'envoi, pour qu'ils repartent après un redémarrage (voir sa
+    // documentation).
     final MatrixSdkDatabase matrixDb;
     if (estWeb) {
       matrixDb = await MatrixSdkDatabase.init(MatrixConstants.applicationName);
     } else {
+      final dossier = await _getDatabasePath();
       matrixDb = BaseRempart(
         MatrixConstants.applicationName,
+        dossier: Directory('$dossier/envois'),
         database: await openDatabase(
-          '${await _getDatabasePath()}/${MatrixConstants.applicationName}.db',
+          '$dossier/${MatrixConstants.applicationName}.db',
         ),
       );
       await matrixDb.open();
@@ -123,6 +128,9 @@ class MatrixService {
       // Vignettes de photos par le codec natif, en qualité 75 : le SDK les
       // encodait en qualité 100, cinq fois plus lourdes.
       customImageResizer: CompressionImage.vignette,
+      // Un message écrit hors ligne attend le réseau au lieu de passer en
+      // échec au bout d'une minute (voir `delaiEnvoi`).
+      sendTimelineEventTimeout: delaiEnvoi,
     );
     _brancherVerifications();
 
@@ -172,7 +180,10 @@ class MatrixService {
     final client = _client;
     if (client != null) {
       unawaited(NotificationService.instance.ecouter(client));
-      if (client.isLogged()) unawaited(activerNotificationsDeReaction());
+      if (client.isLogged()) {
+        unawaited(activerNotificationsDeReaction());
+        unawaited(_reprendreEnvois(client));
+      }
       // Photos reçues vers la galerie, si l'utilisateur l'a demandé.
       unawaited(EnregistrementPhotos.instance.ecouter(client));
       // En ligne à l'écran seulement, ou selon le statut choisi.
@@ -1614,7 +1625,8 @@ class MatrixService {
     if (room == null) return null;
     _exigerChiffrement(room);
 
-    return room.sendFileEvent(
+    return _envoyerMedia(
+      room,
       MatrixAudioFile(
         bytes: octets,
         name: nom,
@@ -1633,7 +1645,7 @@ class MatrixService {
       //
       // La silhouette (MSC3246) voyage avec le message : la recalculer à la
       // lecture obligerait chaque destinataire à décompresser l'audio entier.
-      extraContent: {
+      extra: {
         'org.matrix.msc3245.voice': const <String, dynamic>{},
         'org.matrix.msc1767.audio': <String, dynamic>{
           'duration': secondes * 1000,
@@ -1668,17 +1680,40 @@ class MatrixService {
       if (texte.isNotEmpty) 'body': texte,
       if (albumId != null) 'fr.rempart.album': {'id': albumId},
     };
+    final txid = room.client.generateUniqueTransactionId();
     if (file is FichierSurDisque) {
-      return room.sendEvent(
-        await _televerserEnFlux(room, file, extra, progression),
-      );
+      final Event message;
+      try {
+        message = await _poserEnAttente(
+          room,
+          txid,
+          await _televerserEnFlux(room, file, extra, progression),
+        );
+      } catch (e) {
+        if (!estUnePanneReseau(e)) rethrow;
+        _enFile(await _poserFichierEnFlux(room, txid, file, extra));
+        return txid;
+      }
+      _enFile(message);
+      return txid;
     }
     final (aEnvoyer, vignette) = await _preparerMedia(file);
-    return room.sendFileEvent(
-      aEnvoyer,
-      thumbnail: vignette,
-      extraContent: extra.isEmpty ? null : extra,
-    );
+    return _envoyerMedia(room, aEnvoyer, vignette: vignette, extra: extra);
+  }
+
+  /// Pose la bulle d'un média puis le confie à la file du salon : la main
+  /// revient dès que la bulle est là, avec son horloge. Hors ligne, l'envoi
+  /// attend le réseau jusqu'à une semaine (`delaiEnvoi`), et ni la barre de
+  /// saisie ni le bandeau d'envoi ne doivent l'attendre avec lui.
+  Future<String> _envoyerMedia(
+    Room room,
+    MatrixFile fichier, {
+    MatrixImageFile? vignette,
+    Map<String, dynamic> extra = const {},
+  }) async {
+    final txid = room.client.generateUniqueTransactionId();
+    _enFile(await _poserMedia(room, txid, fichier, vignette, extra));
+    return txid;
   }
 
   /// Envoie plusieurs médias choisis ensemble, d'un bloc.
@@ -1708,61 +1743,80 @@ class MatrixService {
 
     final albumId = 'alb_${DateTime.now().microsecondsSinceEpoch}';
     final texte = legende?.trim() ?? '';
-    final contenus = <(String, Map<String, dynamic>)>[];
+    final prets = <Event>[];
+    var horsLigne = false;
     Object? panne;
     for (final fichier in fichiers) {
       try {
         final txid = room.client.generateUniqueTransactionId();
         final extra = {
-          if (contenus.isEmpty && texte.isNotEmpty) 'body': texte,
+          if (prets.isEmpty && texte.isNotEmpty) 'body': texte,
           'fr.rempart.album': {'id': albumId},
         };
+        // Une fois le réseau perdu, les suivants ne tentent plus rien :
+        // leur bulle se pose en attente, et la file du salon les enverra.
         if (fichier is FichierSurDisque) {
-          contenus.add((
-            txid,
-            await _televerserEnFlux(room, fichier, extra, progression),
-          ));
-          auFil?.call(contenus.length);
-          continue;
+          prets.add(
+            await _horsLigneSinon(
+              () async => _poserEnAttente(
+                room,
+                txid,
+                await _televerserEnFlux(room, fichier, extra, progression),
+              ),
+              () => _poserFichierEnFlux(room, txid, fichier, extra),
+              dejaHorsLigne: horsLigne,
+              siHorsLigne: () => horsLigne = true,
+            ),
+          );
+        } else {
+          final (media, vignette) = await _preparerMedia(fichier);
+          prets.add(
+            await _horsLigneSinon(
+              () async => _poserEnAttente(
+                room,
+                txid,
+                await _televerser(room, media, vignette, txid, extra),
+              ),
+              () => _poserMedia(room, txid, media, vignette, extra),
+              dejaHorsLigne: horsLigne,
+              siHorsLigne: () => horsLigne = true,
+            ),
+          );
         }
-        final (media, vignette) = await _preparerMedia(fichier);
-        contenus.add((
-          txid,
-          await _televerser(room, media, vignette, txid, extra),
-        ));
-        auFil?.call(contenus.length);
+        auFil?.call(prets.length);
       } catch (e) {
         panne = e;
         break;
       }
     }
 
-    // L'un après l'autre, dans l'ordre du choix : la mosaïque suit l'ordre
-    // du fil. Un message qui échoue reste dans la conversation, marqué en
-    // échec et prêt à renvoyer (le SDK rend alors null).
-    var envoyes = 0;
-    final chrono = Stopwatch()..start();
-    for (final (txid, contenu) in contenus) {
+    // Les annonces partent ensuite, à la suite et dans l'ordre du choix (la
+    // mosaïque suit l'ordre du fil) : le contact les reçoit ensemble. Un
+    // message refusé reste dans la conversation, marqué en échec, avec
+    // « Réessayer ».
+    prets.forEach(_enFile);
+    if (panne != null) throw EnvoiInterrompu(prets.length, panne);
+    return prets.length;
+  }
+
+  /// [enLigne], ou [enAttente] si le réseau manque : déjà perdu
+  /// ([dejaHorsLigne]) ou perdu pendant [enLigne], ce que [siHorsLigne] note.
+  /// Un refus du serveur, lui, remonte tel quel.
+  Future<Event> _horsLigneSinon(
+    Future<Event> Function() enLigne,
+    Future<Event> Function() enAttente, {
+    required bool dejaHorsLigne,
+    required void Function() siHorsLigne,
+  }) async {
+    if (!dejaHorsLigne) {
       try {
-        if (await room.sendEvent(contenu, txid: txid) != null) envoyes++;
+        return await enLigne();
       } catch (e) {
-        panne ??= e;
+        if (!estUnePanneReseau(e)) rethrow;
+        siHorsLigne();
       }
-      // Comme `sendFileEvent`, le cache d'envoi s'efface une fois le
-      // message parti.
-      await room.client.database.deleteFile(_cacheEnvoi('file', txid));
-      await room.client.database.deleteFile(_cacheEnvoi('thumbnail', txid));
     }
-    // L'écart entre le premier et le dernier message, celui que voit le
-    // contact : il doit rester de l'ordre de la seconde.
-    debugPrint(
-      'MatrixService: album de $envoyes média(s) annoncé en '
-      '${chrono.elapsedMilliseconds} ms',
-    );
-    if (panne != null || envoyes < contenus.length) {
-      throw EnvoiInterrompu(envoyes, panne);
-    }
-    return envoyes;
+    return enAttente();
   }
 
   /// Chiffre et téléverse un média et sa vignette, puis rend le message qui
@@ -1869,10 +1923,256 @@ class MatrixService {
   static Uri _cacheEnvoi(String sorte, String txid) =>
       Uri(scheme: 'cache', host: sorte, path: txid);
 
+  /// Efface ce qu'un envoi gardait sur l'appareil : le fichier et la
+  /// vignette du SDK, et la copie d'un document envoyé en flux.
+  Future<void> _effacerCacheEnvoi(Client client, String txid) async {
+    await client.database.deleteFile(_cacheEnvoi('file', txid));
+    await client.database.deleteFile(_cacheEnvoi('thumbnail', txid));
+    final base = client.database;
+    if (base is BaseRempart) {
+      final copie = base.fichierEnvoi('fichier', txid);
+      if (await copie.exists()) await copie.delete();
+    }
+  }
+
+  /// Pose dans le fil un message en attente, sans l'envoyer : la même
+  /// fausse synchronisation que le SDK, sous la transaction [txid], que
+  /// l'envoi réel remplacera. Rend le message posé.
+  Future<Event> _poserEnAttente(
+    Room room,
+    String txid,
+    Map<String, dynamic> contenu, {
+    Map<String, dynamic> unsigned = const {},
+    EventStatus statut = EventStatus.sending,
+    DateTime? date,
+  }) async {
+    final client = room.client;
+    final message = MatrixEvent(
+      content: contenu,
+      type: EventTypes.Message,
+      eventId: EventId(txid),
+      senderId: client.userID!,
+      originServerTs: date ?? DateTime.now(),
+      unsigned: {
+        ...unsigned,
+        messageSendingStatusKey: statut.intValue,
+        'transaction_id': txid,
+      },
+    );
+    await client.database.transaction(
+      () => client.handleSync(
+        SyncUpdate(
+          nextBatch: '',
+          rooms: RoomsUpdate(
+            join: {
+              room.id: JoinedRoomUpdate(
+                timeline: TimelineUpdate(events: [message]),
+              ),
+            },
+          ),
+        ),
+      ),
+    );
+    return Event.fromMatrixEvent(message, room, status: statut);
+  }
+
+  /// Un média pas encore téléversé : son fichier va dans le cache d'envoi,
+  /// où `Event.sendAgain` le relira, et sa bulle porte de quoi le refaire
+  /// à l'identique (`extra_content`, comme `Room.sendFileEvent`).
+  Future<Event> _poserMedia(
+    Room room,
+    String txid,
+    MatrixFile fichier,
+    MatrixImageFile? vignette,
+    Map<String, dynamic> extra,
+  ) async {
+    final client = room.client;
+    final maintenant = DateTime.now().millisecondsSinceEpoch;
+    await client.database
+        .storeFile(_cacheEnvoi('file', txid), fichier.bytes, maintenant);
+    if (vignette != null) {
+      await client.database
+          .storeFile(_cacheEnvoi('thumbnail', txid), vignette.bytes, maintenant);
+    }
+    return _poserEnAttente(
+      room,
+      txid,
+      {
+        'msgtype': fichier.msgType,
+        'body': fichier.name,
+        'filename': fichier.name,
+        'info': {
+          ...fichier.info,
+          if (vignette != null) 'thumbnail_info': vignette.info,
+        },
+        ...extra,
+      },
+      unsigned: {if (extra.isNotEmpty) 'extra_content': extra},
+    );
+  }
+
+  /// Un document envoyé en flux, que le réseau a lâché : il est recopié à
+  /// côté de la base, le sélecteur ou le partage pouvant effacer le sien, et
+  /// sa bulle porte le chemin de la copie (`fr.rempart.fichier`).
+  Future<Event> _poserFichierEnFlux(
+    Room room,
+    String txid,
+    FichierSurDisque fichier,
+    Map<String, dynamic> extra,
+  ) async {
+    final copie = (room.client.database as BaseRempart)
+        .fichierEnvoi('fichier', txid);
+    await copie.parent.create(recursive: true);
+    await File(fichier.chemin).copy(copie.path);
+    return _poserEnAttente(
+      room,
+      txid,
+      {
+        'msgtype': fichier.msgType,
+        'body': fichier.name,
+        'filename': fichier.name,
+        'info': fichier.info,
+        ...extra,
+      },
+      unsigned: {
+        'fr.rempart.fichier': copie.path,
+        if (extra.isNotEmpty) 'extra_content': extra,
+      },
+    );
+  }
+
+  /// La file d'envoi de chaque salon.
+  final Map<String, Future<void>> _files = {};
+
+  /// Transactions dans une file, pour qu'un double appui sur « Réessayer »
+  /// ne l'envoie pas deux fois.
+  final Set<String> _enFileTxid = {};
+
+  /// Envoie [message] après ceux déjà dans la file de son salon : un à la
+  /// fois, le serveur refusant quinze téléversements simultanés, et dans
+  /// l'ordre où ils ont été écrits. Un refus marque le message en échec,
+  /// avec « Réessayer » ; une coupure le fait attendre.
+  void _enFile(Event message) {
+    final txid = message.transactionId ?? message.eventId;
+    if (!_enFileTxid.add(txid)) return;
+    final salon = message.room.id;
+    _files[salon] = (_files[salon] ?? Future<void>.value())
+        .then((_) => _renvoyer(message))
+        .catchError((Object e) => debugPrint('Envoi en attente : $e'))
+        .whenComplete(() => _enFileTxid.remove(txid));
+  }
+
+  /// Relance un message resté en attente ou en échec (« Réessayer »).
+  void renvoyer(Event message) => _enFile(message);
+
+  Future<void> _renvoyer(Event message) async {
+    final room = message.room;
+    final client = room.client;
+    final txid = message.transactionId ?? message.eventId;
+    if ((client as ClientRempart).annules.contains(txid)) return;
+    final contenu = message.content;
+
+    // Un document en flux : chiffré et téléversé depuis sa copie, en
+    // attendant le réseau aussi longtemps qu'il le faut.
+    final copie = message.unsigned?['fr.rempart.fichier'];
+    if (copie is String) {
+      final extra = Map<String, dynamic>.from(
+        message.unsigned?['extra_content'] as Map? ?? const {},
+      );
+      Future<Event> poser(EventStatus statut) => _poserEnAttente(
+            room,
+            txid,
+            contenu,
+            unsigned: message.unsigned ?? const {},
+            statut: statut,
+            date: message.originServerTs,
+          );
+      await poser(EventStatus.sending);
+      Map<String, dynamic> aEnvoyer;
+      while (true) {
+        if (client.annules.contains(txid)) return;
+        try {
+          final fichier = File(copie);
+          aEnvoyer = await _televerserEnFlux(
+            room,
+            FichierSurDisque(
+              chemin: copie,
+              taille: await fichier.length(),
+              name: contenu['filename'] as String? ?? 'fichier',
+              mimeType: message.attachmentMimetype,
+            ),
+            extra,
+            null,
+          );
+          break;
+        } catch (e) {
+          if (!estUnePanneReseau(e)) {
+            await poser(EventStatus.error);
+            rethrow;
+          }
+          await Future<void>.delayed(const Duration(seconds: 10));
+        }
+      }
+      await room.sendEvent(aEnvoyer, txid: txid);
+      await _effacerCacheEnvoi(client, txid);
+      return;
+    }
+
+    // Un média pas encore téléversé : le SDK le refait depuis son cache
+    // (`Event.sendAgain`, qui n'accepte qu'un message en échec).
+    final media = {
+      MessageTypes.Image,
+      MessageTypes.Video,
+      MessageTypes.Audio,
+      MessageTypes.File,
+    }.contains(message.messageType);
+    if (media && contenu['url'] == null && contenu['file'] == null) {
+      await enEchec(message).sendAgain();
+      return;
+    }
+
+    // Le reste part tel quel, sous son type : `sendAgain` enverrait une
+    // réaction comme un message.
+    await room.sendEvent(contenu, type: message.type, txid: txid);
+    await _effacerCacheEnvoi(client, txid);
+  }
+
+  /// Relance au démarrage les messages restés en attente quand l'application
+  /// s'est arrêtée : le SDK les garde en base, mais ne les renvoie pas.
+  Future<void> _reprendreEnvois(Client client) async {
+    final moi = client.userID;
+    if (moi == null) return;
+    final aGarder = <String>{};
+    final aRelancer = <Event>[];
+    for (final room in client.rooms) {
+      final enAttente =
+          await client.database.getEventList(room, onlySending: true);
+      aGarder.addAll(enAttente.map((e) => e.transactionId ?? e.eventId));
+      aRelancer.addAll(
+        aReprendre(
+          enAttente,
+          moi: moi,
+          enCours: [...room.sendingQueueEventsByTxId, ..._enFileTxid],
+        ),
+      );
+    }
+    // ponytail: le ménage précède les relances ; un média posé à la même
+    // milliseconde par l'utilisateur pourrait perdre son fichier, fenêtre
+    // de l'ordre du démarrage.
+    final base = client.database;
+    if (base is BaseRempart) await base.garderSeulement(aGarder);
+    aRelancer.forEach(_enFile);
+    if (aRelancer.isNotEmpty) {
+      debugPrint('MatrixService: ${aRelancer.length} envoi(s) repris');
+    }
+  }
+
   /// Comme le SDK : un refus du serveur (trop volumineux) arrête tout, une
-  /// coupure se retente chaque seconde, le temps d'un envoi de message.
+  /// coupure se retente chaque seconde. Dix secondes seulement, et non le
+  /// délai d'un message (`delaiEnvoi`, une semaine) : au-delà, la bulle se
+  /// pose en attente et la file du salon prend le relais.
   Future<Uri> _televerserAvecReprise(Client client, MatrixFile f) async {
-    final limite = DateTime.now().add(client.sendTimelineEventTimeout);
+    final limite = DateTime.now().add(const Duration(seconds: 10));
     while (true) {
       try {
         return await client.uploadContent(
@@ -1995,7 +2295,12 @@ class MatrixService {
   /// travers du fil avec leur pastille rouge.
   Future<void> supprimerMessage(Event message, {String? raison}) async {
     if (!message.status.isSent) {
+      final txid = message.transactionId ?? message.eventId;
+      // Le SDK retenterait sinon l'envoi au retour du réseau, même retiré
+      // de la base (voir `ClientRempart.annules`).
+      (message.room.client as ClientRempart).annules.add(txid);
       await message.cancelSend();
+      await _effacerCacheEnvoi(message.room.client, txid);
       return;
     }
     await message.room.redactEvent(message.eventId, reason: raison);

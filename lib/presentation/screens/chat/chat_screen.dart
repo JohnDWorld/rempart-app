@@ -614,20 +614,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     // parseCommands: false -> un message « /commande » (ex. vers un bot) est
     // envoyé tel quel, sans être intercepté comme commande client Matrix.
-    if (_replyTo != null) {
-      await room.sendTextEvent(
-        content,
-        inReplyTo: _replyTo,
-        parseCommands: false,
-      );
-    } else {
-      await room.sendTextEvent(content, parseCommands: false);
-    }
-
+    //
+    // Sans attendre son départ : la bulle paraît tout de suite, et hors
+    // ligne le message attend le réseau jusqu'à une semaine (`delaiEnvoi`).
+    // Attendu, il gardait la citation affichée au-dessus de la saisie.
+    final citation = _replyTo;
     setState(() => _replyTo = null);
-
-    // Notifier les providers que l'état a changé (pour mettre à jour lastMessage dans la liste)
-    ref.read(matrixStateNotifierProvider.notifier).state++;
+    final etat = ref.read(matrixStateNotifierProvider.notifier);
+    unawaited(
+      room
+          .sendTextEvent(content, inReplyTo: citation, parseCommands: false)
+          .then(
+        // La liste des conversations lit le client hors graphe Riverpod.
+        (_) {
+          etat.state++;
+        },
+        onError: (Object e) => debugPrint('Message non envoyé : $e'),
+      ),
+    );
 
     // Scroller vers le bas (liste inversée : le message le plus récent est
     // l'index 0).
@@ -2011,7 +2015,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
-  void _confirmDelete(matrix.Event event) {
+  /// [groupe] : les médias d'un album pas encore parti, retirés ensemble.
+  void _confirmDelete(matrix.Event event, {List<matrix.Event>? groupe}) {
+    void supprimer() {
+      for (final message in groupe ?? [event]) {
+        unawaited(_supprimerMessage(message));
+      }
+    }
+
     if (estIOS) {
       showCupertinoDialog(
         context: context,
@@ -2029,7 +2040,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               isDestructiveAction: true,
               onPressed: () {
                 Navigator.pop(context);
-                unawaited(_supprimerMessage(event));
+                supprimer();
               },
               child: const Text('Supprimer'),
             ),
@@ -2052,7 +2063,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             FilledButton(
               onPressed: () {
                 Navigator.pop(context);
-                unawaited(_supprimerMessage(event));
+                supprimer();
               },
               style: FilledButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.error,
@@ -2281,6 +2292,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                       : null),
                                       onLongPress: () =>
                                           _showMessageOptions(event),
+                                      onReessayer: () {
+                                        for (final media in groupe) {
+                                          if (media.status.isError) {
+                                            ref
+                                                .read(matrixServiceProvider)
+                                                .renvoyer(media);
+                                          }
+                                        }
+                                      },
+                                      onSupprimerEnvoi: () =>
+                                          _confirmDelete(
+                                        event,
+                                        groupe: [
+                                          for (final media in groupe)
+                                            if (!media.status.isSent) media,
+                                        ],
+                                      ),
                                       // La citation etait deja tactile, mais le rappel
                                       // n'etait passe nulle part : l'appui ne faisait
                                       // rien.

@@ -55,6 +55,16 @@ class ClientRempart extends Client {
     super.customImageResizer,
   }) : super(formatLocalpart: false);
 
+  /// Transactions des messages supprimés avant d'être partis.
+  ///
+  /// Le SDK ne sait pas annuler un envoi : sa boucle retente un message en
+  /// attente même retiré de la base (`Event.cancelSend`), puis le remet dans
+  /// le fil, envoyé ou en échec. Avec un délai d'une semaine (`delaiEnvoi`),
+  /// un message supprimé hors ligne partait au retour du réseau. Il est donc
+  /// refusé au point de passage de tout envoi, et ses mises à jour locales
+  /// sont écartées.
+  final Set<String> annules = {};
+
   @override
   Future<EventId> sendMessage(
     RoomId roomId,
@@ -62,6 +72,7 @@ class ClientRempart extends Client {
     String txnId,
     Map<String, Object?> body,
   ) async {
+    if (annules.contains(txnId)) throw EnvoiAnnule();
     final salon = getRoomById(roomId);
     if (!envoiAdmis(salonChiffre: salon?.encrypted ?? false, type: eventType)) {
       Logs().e('Envoi en clair refusé dans un salon chiffré ($eventType)');
@@ -69,4 +80,34 @@ class ClientRempart extends Client {
     }
     return super.sendMessage(roomId, eventType, txnId, body);
   }
+
+  /// Les fausses synchronisations du SDK (écho d'un envoi, échec, succès)
+  /// passent par ici ; celle d'un message annulé le ferait réapparaître.
+  /// La vraie synchronisation, elle, ne passe pas par cette méthode.
+  @override
+  Future<void> handleSync(SyncUpdate sync, {Direction? direction}) async {
+    if (annules.isNotEmpty) {
+      final messages = [
+        for (final salon in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[])
+          ...?salon.timeline?.events,
+      ];
+      if (messages.isNotEmpty &&
+          messages.every(
+            (m) => annules.contains(m.unsigned?['transaction_id']),
+          )) {
+        return;
+      }
+    }
+    return super.handleSync(sync, direction: direction);
+  }
+}
+
+/// Un message supprimé avant d'être parti : refusé comme le ferait le
+/// serveur, pour que le SDK arrête de le retenter.
+class EnvoiAnnule extends MatrixException {
+  EnvoiAnnule()
+      : super.fromJson({
+          'errcode': 'FR_REMPART_ENVOI_ANNULE',
+          'error': 'message supprimé avant son envoi',
+        });
 }

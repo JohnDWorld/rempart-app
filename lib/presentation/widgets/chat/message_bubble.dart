@@ -46,6 +46,8 @@ class MessageBubble extends ConsumerWidget {
     this.album,
     this.onOuvrirImage,
     this.highlighted = false,
+    this.onReessayer,
+    this.onSupprimerEnvoi,
   });
 
   final matrix.Event event;
@@ -93,6 +95,10 @@ class MessageBubble extends ConsumerWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onReplyTap;
+
+  /// Sous un message à moi resté en échec : le relancer, ou le retirer.
+  final VoidCallback? onReessayer;
+  final VoidCallback? onSupprimerEnvoi;
 
   /// Message mis en évidence après un saut depuis la recherche : un fond
   /// temporaire aide à le repérer une fois replacé dans son contexte.
@@ -388,6 +394,12 @@ class MessageBubble extends ConsumerWidget {
                       timeline: timeline,
                       onReagir: onReagir,
                     ),
+                    if (isMine)
+                      _EtatEnvoi(
+                        messages: album ?? [event],
+                        onReessayer: onReessayer,
+                        onSupprimer: onSupprimerEnvoi,
+                      ),
                   ],
                 ),
               ),
@@ -1549,6 +1561,69 @@ class _TranscriptionVocal extends StatelessWidget {
 ///
 /// Les pouces sont des réactions ordinaires : un agent qui demande une
 /// validation les reçoit comme s'ils avaient été choisis dans le menu.
+/// Sous un message à moi qui n'est pas parti.
+///
+/// Tant qu'il attend, rien de plus que l'horloge de la bulle, sauf hors
+/// ligne, où « En attente du réseau » dit qu'il partira tout seul. Refusé,
+/// il dit « Non envoyé » et propose de le relancer ou de le retirer : avant,
+/// il ne restait qu'une pastille rouge, et il fallait recopier le texte
+/// (relevé par John le 2026-12-16).
+class _EtatEnvoi extends ConsumerWidget {
+  const _EtatEnvoi({
+    required this.messages,
+    required this.onReessayer,
+    required this.onSupprimer,
+  });
+
+  /// Le message, ou les médias de son album.
+  final List<matrix.Event> messages;
+  final VoidCallback? onReessayer;
+  final VoidCallback? onSupprimer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall;
+    if (messages.any((m) => m.status.isError)) {
+      final rouge = theme.colorScheme.error;
+      return Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: RempartTokens.espaceXs,
+        children: [
+          Icon(Icons.error_outline, size: 16, color: rouge),
+          Text('Non envoyé', style: style?.copyWith(color: rouge)),
+          if (onReessayer != null)
+            TextButton(onPressed: onReessayer, child: const Text('Réessayer')),
+          if (onSupprimer != null)
+            TextButton(onPressed: onSupprimer, child: const Text('Supprimer')),
+        ],
+      );
+    }
+    final enAttente = messages.any((m) => m.status.isSending) &&
+        ref.watch(horsLigneProvider.select((v) => v.value ?? false));
+    if (!enAttente) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: RempartTokens.espaceXs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.access_time,
+            size: 14,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: RempartTokens.espaceXs),
+          Text(
+            'En attente du réseau',
+            style: style?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ActionsMessage extends StatelessWidget {
   const _ActionsMessage({
     required this.event,
