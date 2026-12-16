@@ -78,7 +78,10 @@ class _BotConfigDialogState extends State<_BotConfigDialog> {
   void initState() {
     super.initState();
     _name = TextEditingController(text: widget.bot.name);
-    _description = TextEditingController(text: widget.bot.description);
+    // Obligatoire : « Enregistrer » attend une description, et le serveur
+    // refuse de la vider. Un ancien bot sans description la demande ici.
+    _description = TextEditingController(text: widget.bot.description)
+      ..addListener(() => setState(() {}));
     _commands = TextEditingController(
       text: widget.bot.commands
           .map(
@@ -122,7 +125,10 @@ class _BotConfigDialogState extends State<_BotConfigDialog> {
     return out;
   }
 
+  bool get _descriptionVide => _description.text.trim().isEmpty;
+
   void _save() {
+    if (_descriptionVide) return;
     Navigator.pop(
       context,
       _BotConfigResult(
@@ -151,9 +157,16 @@ class _BotConfigDialogState extends State<_BotConfigDialog> {
               controller: _description,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
                 labelText: 'Description',
                 alignLabelWithHint: true,
+                hintText: 'À quoi sert ce bot, en une phrase',
+                errorText: _descriptionVide
+                    ? 'Obligatoire : à quoi sert ce bot, en une phrase.'
+                    : null,
+                errorMaxLines: 3,
               ),
             ),
             const SizedBox(height: 12),
@@ -187,7 +200,11 @@ class _BotConfigDialogState extends State<_BotConfigDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Annuler'),
         ),
-        ActionDialogue(principale: true, onPressed: _save, child: const Text('Enregistrer')),
+        ActionDialogue(
+          principale: true,
+          onPressed: _descriptionVide ? null : _save,
+          child: const Text('Enregistrer'),
+        ),
       ],
     );
   }

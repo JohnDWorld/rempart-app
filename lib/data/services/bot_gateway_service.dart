@@ -137,13 +137,19 @@ class BotGatewayService {
   /// [username] devient le localpart Matrix (`@agent_bot:domaine`) et doit se
   /// terminer par « bot ». Il est définitif : un localpart Matrix ne se renomme
   /// pas, contrairement à [name] qui n'est que le nom affiché. Omis, le serveur
-  /// retombe sur un identifiant tiré au sort.
-  Future<CreatedBot> createBot(String name, {String? username}) async {
+  /// retombe sur un identifiant tiré au sort. [description] est obligatoire :
+  /// le serveur refuse un bot qui ne dit pas à quoi il sert.
+  Future<CreatedBot> createBot(
+    String name,
+    String description, {
+    String? username,
+  }) async {
     final data = await _request(
       'POST',
       '/v1/createBot',
       <String, dynamic>{
         'name': name,
+        'description': description,
         'username': ?username,
       },
     );

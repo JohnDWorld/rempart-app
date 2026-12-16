@@ -64,7 +64,11 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
     try {
       final created = await ref
           .read(botGatewayServiceProvider)
-          .createBot(saisie.nom, username: saisie.username);
+          .createBot(
+            saisie.nom,
+            saisie.description,
+            username: saisie.username,
+          );
       if (mounted) {
         await _showToken(created);
         _refresh();
@@ -271,8 +275,9 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
     }
   }
 
-  Future<({String nom, String username})?> _askName() {
-    return showAdaptiveDialog<({String nom, String username})>(
+  Future<({String nom, String username, String description})?> _askName() {
+    return showAdaptiveDialog<
+        ({String nom, String username, String description})>(
       context: context,
       builder: (context) => const _DialogueNouveauBot(),
     );
@@ -846,18 +851,22 @@ class _DialogueNouveauBotState extends State<_DialogueNouveauBot> {
 
   final _usernameController = TextEditingController();
   final _nomController = TextEditingController();
+  final _descriptionController = TextEditingController();
   String? _erreur;
 
   @override
   void initState() {
     super.initState();
     _usernameController.addListener(_valider);
+    // Le bouton suit aussi la description, obligatoire.
+    _descriptionController.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _usernameController.dispose();
     _nomController.dispose();
+    _descriptionController.dispose();
     super.dispose();
   }
 
@@ -892,7 +901,9 @@ class _DialogueNouveauBotState extends State<_DialogueNouveauBot> {
 
   bool get _peutCreer {
     final candidat = _usernameController.text.trim();
-    return candidat.isNotEmpty && _controler(candidat) == null;
+    return candidat.isNotEmpty &&
+        _controler(candidat) == null &&
+        _descriptionController.text.trim().isNotEmpty;
   }
 
   void _creer() {
@@ -901,7 +912,11 @@ class _DialogueNouveauBotState extends State<_DialogueNouveauBot> {
     final nom = _nomController.text.trim();
     Navigator.pop(
       context,
-      (nom: nom.isEmpty ? username : nom, username: username),
+      (
+        nom: nom.isEmpty ? username : nom,
+        username: username,
+        description: _descriptionController.text.trim(),
+      ),
     );
   }
 
@@ -944,6 +959,21 @@ class _DialogueNouveauBotState extends State<_DialogueNouveauBot> {
                 hintText: 'Agent',
                 helperText: 'Modifiable à tout moment.',
                 helperMaxLines: 3,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _descriptionController,
+              minLines: 1,
+              maxLines: 3,
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                hintText: 'Répond à mes questions de cuisine',
+                helperText: 'Obligatoire : à quoi sert ce bot, en une phrase.',
+                helperMaxLines: 3,
+                alignLabelWithHint: true,
               ),
               onSubmitted: (_) => _creer(),
             ),
