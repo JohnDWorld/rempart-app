@@ -55,6 +55,7 @@ import '../../widgets/chat/message_bubble.dart';
 import '../../widgets/chat/message_input.dart';
 import '../../widgets/chat/selection_texte.dart';
 import '../../widgets/chat/visionneuse_image.dart';
+import '../../widgets/common/avatar_anime.dart';
 import '../../widgets/common/deleted_account_badge.dart';
 import '../../widgets/common/encryption_badge.dart';
 import '../../widgets/common/fond_rempart.dart';
@@ -2614,6 +2615,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final contactSupprime = contact?.deleted ?? false;
     final brightness = Theme.of(context).brightness;
     final isDark = brightness == Brightness.dark;
+    final avatar = UserAvatar(
+      name: title,
+      // Priorité au profil Supabase, repli sur l'avatar Matrix.
+      imageUrl: contact?.avatarUrl,
+      mxc: room.avatarUri,
+      client: room.client,
+      size: 36,
+      deleted: contactSupprime,
+    );
 
     // Toucher l'en-tête ouvre la fiche : celle du contact pour un
     // tête-à-tête, celle du groupe sinon (`otherUserMxid` est null pour un
@@ -2624,15 +2634,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       child: Row(
         mainAxisSize: isIOS ? MainAxisSize.min : MainAxisSize.max,
         children: [
-          UserAvatar(
-            name: title,
-            // Priorité au profil Supabase, repli sur l'avatar Matrix.
-            imageUrl: contact?.avatarUrl,
-            mxc: room.avatarUri,
-            client: room.client,
-            size: 36,
-            deleted: contactSupprime,
-          ),
+          // Un bot de l'Atelier a un kit d'images : son avatar s'anime selon
+          // ce qu'il fait (il réfléchit, travaille, parle). Les autres restent
+          // fixes.
+          if (contactMxid != null && !contactSupprime)
+            AvatarAnime(
+              room: room,
+              mxid: contactMxid,
+              repli: avatar,
+              size: 36,
+            )
+          else
+            avatar,
           const SizedBox(width: 12),
           Flexible(
             child: Column(

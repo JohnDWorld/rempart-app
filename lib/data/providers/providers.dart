@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 import '../../core/constants/supabase_constants.dart';
 import '../../core/utils/activite.dart';
+import '../../core/utils/avatar_anime.dart';
 import '../../core/utils/nom_utilisateur.dart';
 import '../models/bot.dart';
 import '../models/matrix_extensions.dart';
@@ -589,6 +590,32 @@ final typingUsersProvider =
   yield lire();
   await for (final _ in client.onSync.stream) {
     yield lire();
+  }
+});
+
+/// Le kit d'avatar animé d'un compte (en pratique, un bot de l'Atelier), en
+/// adresses de vignettes prêtes à charger, ou `null` s'il n'en a pas.
+///
+/// Lu dans son profil Matrix (`lireKitAvatar`). Un compte sans kit rend 404,
+/// le cas courant : l'avatar reste fixe, comme sur une panne réseau. Relu à
+/// chaque ouverture de la conversation (`autoDispose`) : une requête légère,
+/// et un kit reposé par l'Atelier paraît sans redémarrer l'app.
+final kitAvatarProvider = FutureProvider.autoDispose
+    .family<Map<String, Uri>?, String>((ref, mxid) async {
+  final client = ref.watch(matrixClientProvider);
+  if (client == null) return null;
+  try {
+    final reponse =
+        await client.getProfileField(matrix.UserId(mxid), cleKitAvatar);
+    final kit = lireKitAvatar(reponse[cleKitAvatar]);
+    if (kit == null) return null;
+    return {
+      for (final MapEntry(:key, :value) in kit.entries)
+        // Le carré de 128 px suffit à l'en-tête (36 points, densité 3).
+        key: await value.getThumbnailUri(client, width: 128, height: 128),
+    };
+  } catch (_) {
+    return null;
   }
 });
 
