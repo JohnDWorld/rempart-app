@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:matrix/matrix.dart' as matrix;
 
+import '../../../app/theme.dart';
 import '../../../core/mouvement.dart';
 import '../../../core/utils/avatar_anime.dart';
 import '../../../data/providers/providers.dart';
@@ -23,6 +24,9 @@ class AvatarAnime extends ConsumerStatefulWidget {
     required this.mxid,
     required this.repli,
     this.size = 36,
+    this.agrandir = false,
+    this.original = false,
+    this.forcer,
     super.key,
   });
 
@@ -30,6 +34,15 @@ class AvatarAnime extends ConsumerStatefulWidget {
   final String mxid;
   final Widget repli;
   final double size;
+
+  /// Un appui ouvre la grande vue de l'avatar (seulement s'il a un kit).
+  final bool agrandir;
+
+  /// Les images en pleine définition plutôt que les vignettes : la grande vue.
+  final bool original;
+
+  /// Joue cette boucle au lieu de celle que dicte la conversation.
+  final BoucleAvatar? forcer;
 
   @override
   ConsumerState<AvatarAnime> createState() => _AvatarAnimeState();
@@ -60,7 +73,13 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
 
   @override
   Widget build(BuildContext context) {
-    final kit = ref.watch(kitAvatarProvider(widget.mxid)).value;
+    final kit = ref
+        .watch(
+          (widget.original ? kitAvatarOriginalProvider : kitAvatarProvider)(
+            widget.mxid,
+          ),
+        )
+        .value;
     final reduit = animationsReduites(context);
     // Ne tourner que s'il y a quelque chose à animer : un contrôleur qui tourne
     // redessine à chaque image, même sans rien à l'écran.
@@ -72,9 +91,9 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
 
     final images = _images(kit);
     _prechargerUneFois(kit, images);
-    final etat = _etat();
+    final etat = widget.forcer ?? _etat();
 
-    return SizedBox.square(
+    final avatar = SizedBox.square(
       dimension: widget.size,
       child: AnimatedSwitcher(
         duration: dureeAnimation(context, const Duration(milliseconds: 220)),
@@ -98,6 +117,22 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
         ),
       ),
     );
+    if (!widget.agrandir) return avatar;
+    return Semantics(
+      button: true,
+      label: "Voir l'avatar en grand",
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => ouvrirAvatarEnGrand(
+            context,
+            room: widget.room,
+            mxid: widget.mxid,
+          ),
+          child: avatar,
+        ),
+      ),
+    );
   }
 
   /// La boucle du moment, et un rendez-vous pour la reposer quand le temps
@@ -105,9 +140,10 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
   BoucleAvatar _etat() {
     // Un nouveau message passe par le sync, la saisie aussi.
     ref.watch(syncTickProvider);
-    final ecrit = (ref.watch(typingUsersProvider(widget.room.id)).value ??
-            const <String>[])
-        .contains(widget.mxid);
+    final ecrit =
+        (ref.watch(typingUsersProvider(widget.room.id)).value ??
+                const <String>[])
+            .contains(widget.mxid);
     final maintenant = DateTime.now();
     _ecritDepuis = ecrit ? (_ecritDepuis ?? maintenant) : null;
 
@@ -137,16 +173,10 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
     return r.boucle;
   }
 
-  Map<String, ImageProvider> _images(Map<String, Uri> kit) {
-    // Médias authentifiés depuis Matrix 1.11 : sans jeton, refusés (même
-    // raison que dans `UserAvatar`).
-    final jeton = widget.room.client.accessToken;
-    final entetes = jeton == null ? null : {'Authorization': 'Bearer $jeton'};
-    return {
-      for (final MapEntry(:key, :value) in kit.entries)
-        key: NetworkImage(value.toString(), headers: entetes),
-    };
-  }
+  Map<String, ImageProvider> _images(Map<String, Uri> kit) => {
+    for (final MapEntry(:key, :value) in kit.entries)
+      key: imageMedia(value, widget.room.client),
+  };
 
   /// Toutes les images chargées d'avance : sinon, la première bascule vers
   /// « parle » ou « travail » montrerait un rond vide le temps du téléchargement.
@@ -236,16 +266,16 @@ class _Rond extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClipOval(
-        child: Image(
-          image: image,
-          width: taille,
-          height: taille,
-          fit: BoxFit.cover,
-          // Garde l'image précédente pendant qu'une autre se charge, au lieu
-          // d'un rond vide.
-          gaplessPlayback: true,
-        ),
-      );
+    child: Image(
+      image: image,
+      width: taille,
+      height: taille,
+      fit: BoxFit.cover,
+      // Garde l'image précédente pendant qu'une autre se charge, au lieu
+      // d'un rond vide.
+      gaplessPlayback: true,
+    ),
+  );
 }
 
 /// Trois petits points dans une pastille, [allume] le point en avant (aucun
@@ -259,9 +289,12 @@ class _Points extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final couleurs = Theme.of(context).colorScheme;
-    final point = (taille * 0.1).clamp(3.0, 8.0);
+    final point = (taille * 0.1).clamp(3.0, 16.0);
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: point * 0.6, vertical: point * 0.5),
+      padding: EdgeInsets.symmetric(
+        horizontal: point * 0.6,
+        vertical: point * 0.5,
+      ),
       decoration: BoxDecoration(
         color: couleurs.surface,
         borderRadius: BorderRadius.circular(point),
@@ -277,11 +310,121 @@ class _Points extends StatelessWidget {
               margin: EdgeInsets.only(left: i == 0 ? 0 : point * 0.4),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: couleurs.primary
-                    .withValues(alpha: i == allume ? 1 : 0.35),
+                color: couleurs.primary.withValues(
+                  alpha: i == allume ? 1 : 0.35,
+                ),
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// La grande vue d'un avatar animé : il joue ce que fait l'agent, et chaque
+/// boucle peut se regarder à part (sinon « parle » ne se voit qu'à l'arrivée
+/// d'une réponse).
+Future<void> ouvrirAvatarEnGrand(
+  BuildContext context, {
+  required matrix.Room room,
+  required String mxid,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _GrandeVue(room: room, mxid: mxid),
+);
+
+class _GrandeVue extends ConsumerStatefulWidget {
+  const _GrandeVue({required this.room, required this.mxid});
+
+  final matrix.Room room;
+  final String mxid;
+
+  @override
+  ConsumerState<_GrandeVue> createState() => _GrandeVueState();
+}
+
+class _GrandeVueState extends ConsumerState<_GrandeVue> {
+  static const _choix = [
+    ('En direct', null),
+    ('Repos', BoucleAvatar.repos),
+    ('Réfléchit', BoucleAvatar.reflechit),
+    ('Travaille', BoucleAvatar.travaille),
+    ('Parle', BoucleAvatar.parle),
+  ];
+
+  BoucleAvatar? _forcer;
+
+  @override
+  Widget build(BuildContext context) {
+    final nom = ref.watch(nomContactProvider(widget.mxid));
+    final hauteur = MediaQuery.sizeOf(context).height;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(RempartTokens.espaceL),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(RempartTokens.espaceXl),
+        child: LayoutBuilder(
+          builder: (context, contraintes) {
+            // Assez grand pour lire l'expression, sans pousser les choix hors
+            // de l'écran d'un téléphone couché.
+            final cote = [
+              contraintes.maxWidth,
+              320.0,
+              hauteur * 0.45,
+            ].reduce(math.min);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  image: true,
+                  label: nom == null ? 'Avatar animé' : 'Avatar animé de $nom',
+                  child: ExcludeSemantics(
+                    // Les vignettes d'abord, agrandies, le temps que les
+                    // images en pleine définition arrivent.
+                    child: AvatarAnime(
+                      room: widget.room,
+                      mxid: widget.mxid,
+                      size: cote,
+                      original: true,
+                      forcer: _forcer,
+                      repli: AvatarAnime(
+                        room: widget.room,
+                        mxid: widget.mxid,
+                        size: cote,
+                        forcer: _forcer,
+                        repli: SizedBox.square(dimension: cote),
+                      ),
+                    ),
+                  ),
+                ),
+                if (nom != null) ...[
+                  const SizedBox(height: RempartTokens.espaceL),
+                  Text(
+                    nom,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ],
+                const SizedBox(height: RempartTokens.espaceL),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: RempartTokens.espaceS,
+                  runSpacing: RempartTokens.espaceS,
+                  children: [
+                    for (final (libelle, boucle) in _choix)
+                      ChoiceChip(
+                        label: Text(libelle),
+                        selected: _forcer == boucle,
+                        onSelected: (_) => setState(() => _forcer = boucle),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

@@ -1,7 +1,7 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+160
+version: 1.0.0+161
 environment:
   sdk: ^3.14.0
   flutter: '>=3.50.0'

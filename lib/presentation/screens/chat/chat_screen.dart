@@ -177,8 +177,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       onInactive: _enregistrerBrouillon,
     );
     // Pas de notification pour la conversation qu'on est en train de lire.
-    NotificationService.instance
-        .ouvrirConversation(widget.conversationId, this);
+    NotificationService.instance.ouvrirConversation(
+      widget.conversationId,
+      this,
+    );
     _itemPositionsListener.itemPositions.addListener(_surDefilement);
     _initTimeline();
     _arreterFichiersEntrants = ecouterFichiersEntrants(
@@ -186,8 +188,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       surSurvol: _surSurvolDepot,
     );
     if (widget.partage case final partage?) {
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _accueillirPartage(partage));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _accueillirPartage(partage),
+      );
     }
   }
 
@@ -221,8 +224,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// où on l'a laissée.
   void _restaurerSaisie() {
     final partage = widget.partage;
-    final partageTexte =
-        partage != null && partage.fichiers.isEmpty ? partage.texte : null;
+    final partageTexte = partage != null && partage.fichiers.isEmpty
+        ? partage.texte
+        : null;
     final texte =
         partageTexte ?? Brouillons.instance.pour(widget.conversationId)?.texte;
     if (texte == null || texte.isEmpty) return;
@@ -516,9 +520,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // retombe qu'au sync suivant, et la liste affichait donc encore en gras
     // la conversation qu'on vient de lire.
     final id = dernier.eventId;
-    ref.read(derniersLusProvider.notifier).update(
-          (etat) => {...etat, widget.conversationId: id},
-        );
+    ref
+        .read(derniersLusProvider.notifier)
+        .update((etat) => {...etat, widget.conversationId: id});
     // La liste vit hors du graphe Riverpod : sans ce coup de semonce, elle ne
     // se reconstruirait qu'au prochain événement.
     ref.read(matrixStateNotifierProvider.notifier).state++;
@@ -565,14 +569,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
 
       debugPrint(
-          'ChatScreen: timeline loaded, events count = ${timeline.events.length}');
+        'ChatScreen: timeline loaded, events count = ${timeline.events.length}',
+      );
 
       // Complète la liste des membres : elle alimente les propositions après un
       // « @ », et un bot fraîchement invité n'y figure pas encore.
-      unawaited(room.requestParticipants().catchError((Object e) {
-        debugPrint('ChatScreen: membres non rafraîchis ($e)');
-        return <matrix.User>[];
-      }));
+      unawaited(
+        room.requestParticipants().catchError((Object e) {
+          debugPrint('ChatScreen: membres non rafraîchis ($e)');
+          return <matrix.User>[];
+        }),
+      );
 
       // Charger l'historique si la timeline est vide ou a peu de messages
       if (timeline.events.length < 20) {
@@ -580,7 +587,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         try {
           await timeline.requestHistory(historyCount: 50);
           debugPrint(
-              'ChatScreen: after history request, events count = ${timeline.events.length}');
+            'ChatScreen: after history request, events count = ${timeline.events.length}',
+          );
         } catch (e) {
           debugPrint('ChatScreen: error requesting history: $e');
           // Ignorer l'erreur de chargement d'historique
@@ -625,12 +633,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       room
           .sendTextEvent(content, inReplyTo: citation, parseCommands: false)
           .then(
-        // La liste des conversations lit le client hors graphe Riverpod.
-        (_) {
-          etat.state++;
-        },
-        onError: (Object e) => debugPrint('Message non envoyé : $e'),
-      ),
+            // La liste des conversations lit le client hors graphe Riverpod.
+            (_) {
+              etat.state++;
+            },
+            onError: (Object e) => debugPrint('Message non envoyé : $e'),
+          ),
     );
 
     // Scroller vers le bas (liste inversée : le message le plus récent est
@@ -743,8 +751,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // restait dans la barre, à envoyer à part. Il ne quitte la barre qu'à
     // l'envoi, renoncer le laisse en place.
     final tape = _saisie.text.trim();
-    final choix =
-        await _demanderLegende(fichiers, limite, legende: legende ?? tape);
+    final choix = await _demanderLegende(
+      fichiers,
+      limite,
+      legende: legende ?? tape,
+    );
     if (choix == null || !mounted) return;
     if (legende == null) _saisie.clear();
     await _envoyerPiecesJointes(fichiers, choix, limite: limite);
@@ -899,7 +910,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (_envoiPieceJointe) return;
     setState(() => _envoiPieceJointe = true);
     try {
-      await ref.read(matrixServiceProvider).envoyerVocal(
+      await ref
+          .read(matrixServiceProvider)
+          .envoyerVocal(
             roomId: widget.conversationId,
             octets: vocal.octets,
             secondes: vocal.secondes,
@@ -941,7 +954,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       setState(() {
         _progressionEnvoi = envoyes / taille;
         if (total == 1) {
-          _etapeEnvoi = 'Envoi · ${100 * envoyes ~/ taille} % · '
+          _etapeEnvoi =
+              'Envoi · ${100 * envoyes ~/ taille} % · '
               '${CompressionImage.poidsLisible(envoyes)} sur '
               '${CompressionImage.poidsLisible(taille)}';
         }
@@ -1008,7 +1022,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         envoyes == 0
             ? 'Trop volumineux : $taille, le serveur accepte $max au plus.'
             : '$envoyes envoyé(s). Le suivant fait $taille, '
-                'le serveur accepte $max au plus.',
+                  'le serveur accepte $max au plus.',
       );
       return;
     }
@@ -1282,7 +1296,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _signaler(
       faites == total
           ? '$faites photo${faites > 1 ? 's' : ''} $ou${faites > 1 ? 's' : ''}'
-              '${estWeb ? '' : ' (album Rempart)'}.'
+                '${estWeb ? '' : ' (album Rempart)'}.'
           : '$faites sur $total ${ou}s, puis erreur.',
     );
   }
@@ -1312,8 +1326,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }) async {
     // Le fil va du plus récent au plus ancien ; la visionneuse suit l'envoi.
     // Les vidéos d'un album ont leur propre lecteur.
-    final images = (album ?? [event])
-        .reversed
+    final images = (album ?? [event]).reversed
         .where((media) => media.isImageMessage)
         .toList();
     await Navigator.of(context).push(
@@ -1382,9 +1395,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _signaler(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// Copie le texte du message dans le presse-papiers.
@@ -1444,8 +1456,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       builder: (context) => CupertinoActionSheet(
         // Même rangée que sur Android : une validation demandée par un agent
         // doit se donner d'un appui, quelle que soit la plateforme.
-        message:
-            event.redacted || !_peutEcrire ? null : _rangeeReactions(event),
+        message: event.redacted || !_peutEcrire
+            ? null
+            : _rangeeReactions(event),
         actions: [
           if (_peutEcrire)
             CupertinoActionSheetAction(
@@ -1575,7 +1588,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     String? questionId,
   }) async {
     try {
-      await ref.read(matrixServiceProvider).repondreParBouton(
+      await ref
+          .read(matrixServiceProvider)
+          .repondreParBouton(
             roomId: widget.conversationId,
             valeur: valeur,
             libelle: texte,
@@ -1584,27 +1599,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (mounted) setState(() {});
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Envoi impossible : $e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Envoi impossible : $e')));
       }
     }
   }
 
   Future<void> _reagir(matrix.Event event, String symbole) async {
     try {
-      await ref.read(matrixServiceProvider).basculerReaction(
-            widget.conversationId,
-            event,
-            symbole,
-            _timeline,
-          );
+      await ref
+          .read(matrixServiceProvider)
+          .basculerReaction(widget.conversationId, event, symbole, _timeline);
       if (mounted) setState(() {});
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Réaction impossible : $e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Réaction impossible : $e')));
       }
     }
   }
@@ -1729,9 +1739,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               if (event.porteUnFichier) ...[
                 ListTile(
                   leading: const Icon(Icons.download_outlined),
-                  title: Text(event.isImageMessage || event.isVideoMessage
-                      ? 'Enregistrer dans la galerie'
-                      : 'Enregistrer'),
+                  title: Text(
+                    event.isImageMessage || event.isVideoMessage
+                        ? 'Enregistrer dans la galerie'
+                        : 'Enregistrer',
+                  ),
                   onTap: () {
                     Navigator.pop(context);
                     _enregistrerPieceJointe(event);
@@ -1777,8 +1789,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                   title: Text(
                     'Supprimer',
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
                   onTap: () {
                     Navigator.pop(context);
@@ -1804,8 +1817,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     ),
                     title: Text(
                       'Bloquer cette personne',
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                     onTap: () {
                       Navigator.pop(context);
@@ -1868,11 +1882,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (motif == null || motif.isEmpty || !mounted) return;
 
     try {
-      await ref.read(matrixServiceProvider).signalerMessage(
-            event.room.id,
-            event.eventId,
-            motif: motif,
-          );
+      await ref
+          .read(matrixServiceProvider)
+          .signalerMessage(event.room.id, event.eventId, motif: motif);
       _signaler('Signalement envoyé');
     } catch (e) {
       _signaler('Signalement impossible : $e');
@@ -1888,7 +1900,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final confirme = await showAdaptiveAlert<bool>(
       context: context,
       title: 'Bloquer $nom',
-      content: 'Vous ne recevrez plus ses messages et les conversations en '
+      content:
+          'Vous ne recevrez plus ses messages et les conversations en '
           'tête-à-tête avec cette personne seront quittées. Vous pourrez la '
           'débloquer depuis les réglages.',
       cancelText: 'Annuler',
@@ -1916,8 +1929,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final resolu = ref.read(nomContactProvider(mxid));
     if (resolu != null) return resolu;
 
-    final memoire =
-        _timeline?.room.unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid)).displayName;
+    final memoire = _timeline?.room
+        .unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid))
+        .displayName;
     if (memoire != null && memoire.isNotEmpty) return memoire;
 
     return 'ce contact';
@@ -1972,9 +1986,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             controller: controller,
             autofocus: true,
             maxLines: null,
-            decoration: const InputDecoration(
-              hintText: 'Message...',
-            ),
+            decoration: const InputDecoration(hintText: 'Message...'),
           ),
           actions: [
             TextButton(
@@ -2087,8 +2099,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (_isSearching || _chargementHistorique) return;
     final positions = _itemPositionsListener.itemPositions.value;
     if (positions.isEmpty) return;
-    final plusAncienVisible =
-        positions.map((p) => p.index).reduce((a, b) => a > b ? a : b);
+    final plusAncienVisible = positions
+        .map((p) => p.index)
+        .reduce((a, b) => a > b ? a : b);
     if (plusAncienVisible >= _messages().length - 5) {
       unawaited(_chargerPlusHistorique());
     }
@@ -2105,7 +2118,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     try {
       await timeline.requestHistory(historyCount: 50);
       debugPrint(
-          'ChatScreen: historique chargé, events = ${timeline.events.length}');
+        'ChatScreen: historique chargé, events = ${timeline.events.length}',
+      );
     } catch (e) {
       debugPrint("ChatScreen: erreur de chargement d'historique: $e");
     } finally {
@@ -2164,7 +2178,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // réserve donc sa hauteur en rembourrage de liste, sinon le message le
     // plus récent naît caché dessous.
     final hautSecurite = MediaQuery.paddingOf(context).top;
-    final hauteurEntete = hautSecurite +
+    final hauteurEntete =
+        hautSecurite +
         RempartTokens.espaceS +
         _hauteurPilule +
         RempartTokens.espaceS +
@@ -2181,171 +2196,164 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             // mais deux colonnes qui se font face.
             Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: _largeurMaxFil,
-                ),
+                constraints: const BoxConstraints(maxWidth: _largeurMaxFil),
                 child: Column(
                   children: [
                     // Liste des messages
                     Expanded(
                       child: _timeline == null
                           ? const Center(
-                              child: CircularProgressIndicator.adaptive())
+                              child: CircularProgressIndicator.adaptive(),
+                            )
                           : events.isEmpty
-                              ? (_isSearching
-                                  ? _buildAucunResultat(context)
-                                  : _buildEmptyState(context))
-                              : ScrollablePositionedList.builder(
-                                  itemScrollController: _itemScrollController,
-                                  itemPositionsListener: _itemPositionsListener,
-                                  // En recherche, les résultats se lisent du haut (les
-                                  // plus récents en premier) ; hors recherche, la
-                                  // timeline part du bas.
-                                  reverse: !_isSearching,
-                                  // Le fil passe sous l'en-tête translucide : on le
-                                  // décale d'autant, sinon le message le plus ancien
-                                  // naît caché derrière la barre.
-                                  padding: EdgeInsets.only(
-                                    top: hauteurEntete + RempartTokens.espaceS,
-                                    bottom: RempartTokens.espaceS,
-                                  ),
-                                  itemCount: groupes.length,
-                                  itemBuilder: (context, index) {
-                                    // Les médias d'un même envoi tiennent dans une seule
-                                    // bulle : le premier porte le groupe, les autres
-                                    // l'accompagnent.
-                                    final groupe = groupes[index];
-                                    final event = groupe.first;
-                                    final isMine =
-                                        event.senderId == currentUserId;
+                          ? (_isSearching
+                                ? _buildAucunResultat(context)
+                                : _buildEmptyState(context))
+                          : ScrollablePositionedList.builder(
+                              itemScrollController: _itemScrollController,
+                              itemPositionsListener: _itemPositionsListener,
+                              // En recherche, les résultats se lisent du haut (les
+                              // plus récents en premier) ; hors recherche, la
+                              // timeline part du bas.
+                              reverse: !_isSearching,
+                              // Le fil passe sous l'en-tête translucide : on le
+                              // décale d'autant, sinon le message le plus ancien
+                              // naît caché derrière la barre.
+                              padding: EdgeInsets.only(
+                                top: hauteurEntete + RempartTokens.espaceS,
+                                bottom: RempartTokens.espaceS,
+                              ),
+                              itemCount: groupes.length,
+                              itemBuilder: (context, index) {
+                                // Les médias d'un même envoi tiennent dans une seule
+                                // bulle : le premier porte le groupe, les autres
+                                // l'accompagnent.
+                                final groupe = groupes[index];
+                                final event = groupe.first;
+                                final isMine = event.senderId == currentUserId;
 
-                                    // Afficher l'avatar si le message précédent est d'un autre utilisateur
-                                    final showAvatar =
-                                        index == groupes.length - 1 ||
-                                            groupes[index + 1].first.senderId !=
-                                                event.senderId;
+                                // Afficher l'avatar si le message précédent est d'un autre utilisateur
+                                final showAvatar =
+                                    index == groupes.length - 1 ||
+                                    groupes[index + 1].first.senderId !=
+                                        event.senderId;
 
-                                    final brute = MessageBubble(
-                                      event: event,
-                                      album: groupe.length > 1 ? groupe : null,
-                                      // Chaque photo d'un album s'ouvre sur
-                                      // elle-même ; en recherche, l'appui
-                                      // remonte à la bulle, qui ramène au
-                                      // message.
-                                      onOuvrirImage: _isSearching
-                                          ? null
-                                          : (media) => media.isVideoMessage
-                                              ? _ouvrirVideo(media)
-                                              : _ouvrirImage(
-                                                  media,
-                                                  album: groupe,
-                                                ),
-                                      timeline: _timeline,
-                                      isMine: isMine,
-                                      onReagir: (symbole) =>
-                                          _reagir(event, symbole),
-                                      reactionsPermises: _peutEcrire,
-                                      onLire: _lisibleAVoixHaute(event)
-                                          ? () => _basculerLecture(event)
-                                          : null,
-                                      onDoubleTap: !isMine &&
-                                              _peutEcrire &&
-                                              !_isSearching
-                                          // Bascule : sur un message déjà
-                                          // aimé, le double appui retire
-                                          // le j'aime.
-                                          ? () => unawaited(
-                                                _reagir(
-                                                  event,
-                                                  ref.read(emojiJaimeProvider),
-                                                ),
-                                              )
-                                          : null,
-                                      onBouton: (texte, valeur) =>
-                                          _repondreAuBouton(
+                                final brute = MessageBubble(
+                                  event: event,
+                                  album: groupe.length > 1 ? groupe : null,
+                                  // Chaque photo d'un album s'ouvre sur
+                                  // elle-même ; en recherche, l'appui
+                                  // remonte à la bulle, qui ramène au
+                                  // message.
+                                  onOuvrirImage: _isSearching
+                                      ? null
+                                      : (media) => media.isVideoMessage
+                                            ? _ouvrirVideo(media)
+                                            : _ouvrirImage(
+                                                media,
+                                                album: groupe,
+                                              ),
+                                  timeline: _timeline,
+                                  isMine: isMine,
+                                  onReagir: (symbole) =>
+                                      _reagir(event, symbole),
+                                  reactionsPermises: _peutEcrire,
+                                  onLire: _lisibleAVoixHaute(event)
+                                      ? () => _basculerLecture(event)
+                                      : null,
+                                  onDoubleTap:
+                                      !isMine && _peutEcrire && !_isSearching
+                                      // Bascule : sur un message déjà
+                                      // aimé, le double appui retire
+                                      // le j'aime.
+                                      ? () => unawaited(
+                                          _reagir(
+                                            event,
+                                            ref.read(emojiJaimeProvider),
+                                          ),
+                                        )
+                                      : null,
+                                  onBouton: (texte, valeur) =>
+                                      _repondreAuBouton(
                                         texte,
                                         valeur,
                                         questionId: event.eventId,
                                       ),
-                                      reponseBouton:
-                                          reponsesBoutons[event.eventId],
-                                      showAvatar: showAvatar,
-                                      highlighted:
-                                          event.eventId == _highlightedEventId,
-                                      // En recherche, toucher un résultat le replace dans
-                                      // le fil ; sinon une image s'ouvre en grand, et un
-                                      // fichier en aperçu.
-                                      onTap: _isSearching
-                                          ? () => _sauterAuMessage(event)
-                                          : (event.isImageMessage
-                                              ? () => _ouvrirImage(
-                                                    groupe.last,
-                                                    album: groupe.length > 1
-                                                        ? groupe
-                                                        : null,
-                                                  )
-                                              : event.isVideoMessage
-                                                  ? () => _ouvrirVideo(event)
-                                                  : event.isFileMessage
-                                                      ? () =>
-                                                          _ouvrirFichier(event)
-                                                      : null),
-                                      onLongPress: () =>
-                                          _showMessageOptions(event),
-                                      onReessayer: () {
-                                        for (final media in groupe) {
-                                          if (media.status.isError) {
-                                            ref
-                                                .read(matrixServiceProvider)
-                                                .renvoyer(media);
-                                          }
-                                        }
-                                      },
-                                      onSupprimerEnvoi: () =>
-                                          _confirmDelete(
-                                        event,
-                                        groupe: [
-                                          for (final media in groupe)
-                                            if (!media.status.isSent) media,
-                                        ],
-                                      ),
-                                      // La citation etait deja tactile, mais le rappel
-                                      // n'etait passe nulle part : l'appui ne faisait
-                                      // rien.
-                                      onReplyTap: () =>
-                                          _remonterALaCitation(event),
-                                    );
-
-                                    // Glisser vers la droite pour répondre, sauf en
-                                    // recherche : on y consulte, on n'y écrit pas.
-                                    final bulle = _isSearching || !_peutEcrire
-                                        ? brute
-                                        : GlisserPourRepondre(
-                                            onRepondre: () =>
-                                                _setReplyTo(event),
-                                            child: brute,
-                                          );
-
-                                    // Séparateur de jour. La liste est inversée : le
-                                    // message plus ancien est à l'index suivant, et le
-                                    // séparateur se place au-dessus de la bulle.
-                                    if (_isSearching) return bulle;
-                                    final precedent = index == events.length - 1
-                                        ? null
-                                        : events[index + 1];
-                                    final nouveauJour = precedent == null ||
-                                        !_memeJour(precedent.originServerTs,
-                                            event.originServerTs);
-                                    if (!nouveauJour) return bulle;
-                                    return Column(
-                                      children: [
-                                        _SeparateurDate(
-                                            date: event.originServerTs),
-                                        bulle,
-                                      ],
-                                    );
+                                  reponseBouton: reponsesBoutons[event.eventId],
+                                  showAvatar: showAvatar,
+                                  highlighted:
+                                      event.eventId == _highlightedEventId,
+                                  // En recherche, toucher un résultat le replace dans
+                                  // le fil ; sinon une image s'ouvre en grand, et un
+                                  // fichier en aperçu.
+                                  onTap: _isSearching
+                                      ? () => _sauterAuMessage(event)
+                                      : (event.isImageMessage
+                                            ? () => _ouvrirImage(
+                                                groupe.last,
+                                                album: groupe.length > 1
+                                                    ? groupe
+                                                    : null,
+                                              )
+                                            : event.isVideoMessage
+                                            ? () => _ouvrirVideo(event)
+                                            : event.isFileMessage
+                                            ? () => _ouvrirFichier(event)
+                                            : null),
+                                  onLongPress: () => _showMessageOptions(event),
+                                  onReessayer: () {
+                                    for (final media in groupe) {
+                                      if (media.status.isError) {
+                                        ref
+                                            .read(matrixServiceProvider)
+                                            .renvoyer(media);
+                                      }
+                                    }
                                   },
-                                ),
+                                  onSupprimerEnvoi: () => _confirmDelete(
+                                    event,
+                                    groupe: [
+                                      for (final media in groupe)
+                                        if (!media.status.isSent) media,
+                                    ],
+                                  ),
+                                  // La citation etait deja tactile, mais le rappel
+                                  // n'etait passe nulle part : l'appui ne faisait
+                                  // rien.
+                                  onReplyTap: () => _remonterALaCitation(event),
+                                );
+
+                                // Glisser vers la droite pour répondre, sauf en
+                                // recherche : on y consulte, on n'y écrit pas.
+                                final bulle = _isSearching || !_peutEcrire
+                                    ? brute
+                                    : GlisserPourRepondre(
+                                        onRepondre: () => _setReplyTo(event),
+                                        child: brute,
+                                      );
+
+                                // Séparateur de jour. La liste est inversée : le
+                                // message plus ancien est à l'index suivant, et le
+                                // séparateur se place au-dessus de la bulle.
+                                if (_isSearching) return bulle;
+                                final precedent = index == events.length - 1
+                                    ? null
+                                    : events[index + 1];
+                                final nouveauJour =
+                                    precedent == null ||
+                                    !_memeJour(
+                                      precedent.originServerTs,
+                                      event.originServerTs,
+                                    );
+                                if (!nouveauJour) return bulle;
+                                return Column(
+                                  children: [
+                                    _SeparateurDate(date: event.originServerTs),
+                                    bulle,
+                                  ],
+                                );
+                              },
+                            ),
                     ),
 
                     if (!_isSearching) _indicateurActivite(room),
@@ -2461,8 +2469,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     ThemeData theme,
   ) {
     final mxid = room.otherUserMxid;
-    final monBot =
-        mxid == null ? null : ref.watch(mesBotsProvider).value?[mxid];
+    final monBot = mxid == null
+        ? null
+        : ref.watch(mesBotsProvider).value?[mxid];
     return Padding(
       padding: EdgeInsets.only(
         top: hautSecurite + RempartTokens.espaceS,
@@ -2499,8 +2508,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   child: SizedBox(
                     height: _hauteurPilule,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: RempartTokens.espaceM,
+                      // L'avatar se loge dans l'arrondi de la capsule, à égale
+                      // distance de son bord : les deux cercles sont concentriques.
+                      padding: EdgeInsets.only(
+                        left: _isSearching
+                            ? RempartTokens.espaceM
+                            : (_hauteurPilule - _tailleAvatarEnTete) / 2,
+                        right: RempartTokens.espaceM,
                       ),
                       child: _isSearching
                           ? TextField(
@@ -2608,6 +2622,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// Hauteur des pastilles de l'en-tête flottant.
   static const _hauteurPilule = 52.0;
 
+  /// Assez grand pour qu'on voie s'animer l'avatar d'un agent.
+  static const _tailleAvatarEnTete = 44.0;
+
   /// Hauteur du bandeau posé sous elles (chiffrement ou recherche).
   static const _hauteurBandeau = 32.0;
 
@@ -2661,7 +2678,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return recherche.isEmpty
         ? 'Tapez pour rechercher dans cette conversation'
         : '$nbResultats message$pluriel trouvé$pluriel · '
-            'touchez pour afficher dans le fil';
+              'touchez pour afficher dans le fil';
   }
 
   /// Recherche sans résultat (à ne pas confondre avec une conversation vide).
@@ -2740,9 +2757,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Échec de la configuration : $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Échec de la configuration : $e')));
     }
   }
 
@@ -2777,7 +2794,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       imageUrl: contact?.avatarUrl,
       mxc: room.avatarUri,
       client: room.client,
-      size: 36,
+      size: _tailleAvatarEnTete,
       deleted: contactSupprime,
     );
 
@@ -2798,7 +2815,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               room: room,
               mxid: contactMxid,
               repli: avatar,
-              size: 36,
+              size: _tailleAvatarEnTete,
+              agrandir: true,
             )
           else
             avatar,
@@ -2865,11 +2883,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              fontStyle: FontStyle.italic,
-              color: isIOS
-                  ? CupertinoColors.systemBlue
-                  : Theme.of(context).colorScheme.primary,
-            ),
+          fontStyle: FontStyle.italic,
+          color: isIOS
+              ? CupertinoColors.systemBlue
+              : Theme.of(context).colorScheme.primary,
+        ),
       );
     }
 
@@ -2893,8 +2911,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       // tenait 2,61:1, et même le vert système d'iOS, 2,22:1. Pour une icône
       // la convention d'Apple primerait ; pour un texte, la lisibilité.
       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: RempartTokens.texteSucces(Theme.of(context).brightness),
-          ),
+        color: RempartTokens.texteSucces(Theme.of(context).brightness),
+      ),
     );
   }
 
@@ -2952,8 +2970,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           .read(matrixServiceProvider)
           .signalerEnregistrement(widget.conversationId, actif: actif)
           .catchError((Object e) {
-        debugPrint('Chat: signal d’enregistrement non transmis ($e)');
-      }),
+            debugPrint('Chat: signal d’enregistrement non transmis ($e)');
+          }),
     );
   }
 
@@ -2964,10 +2982,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           .read(matrixServiceProvider)
           .setTyping(widget.conversationId, isTyping: actif)
           .catchError((Object e) {
-        // Sans gravité : un indicateur perdu ne justifie pas de remonter une
-        // erreur à l'utilisateur.
-        debugPrint('Chat: état de saisie non transmis ($e)');
-      }),
+            // Sans gravité : un indicateur perdu ne justifie pas de remonter une
+            // erreur à l'utilisateur.
+            debugPrint('Chat: état de saisie non transmis ($e)');
+          }),
     );
   }
 
@@ -2994,8 +3012,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ? TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w600,
-                    color:
-                        isDark ? CupertinoColors.white : CupertinoColors.black,
+                    color: isDark
+                        ? CupertinoColors.white
+                        : CupertinoColors.black,
                   )
                 : Theme.of(context).textTheme.titleMedium,
           ),
@@ -3003,10 +3022,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Text(
             'Envoyez le premier message !',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: isIOS
-                      ? CupertinoColors.systemGrey
-                      : Theme.of(context).colorScheme.outline,
-                ),
+              color: isIOS
+                  ? CupertinoColors.systemGrey
+                  : Theme.of(context).colorScheme.outline,
+            ),
           ),
         ],
       ),
@@ -3045,8 +3064,10 @@ class _VoileDepot extends StatelessWidget {
                   color: couleurs.primary,
                 ),
                 const SizedBox(height: RempartTokens.espaceM),
-                Text('Déposer pour envoyer',
-                    style: theme.textTheme.titleMedium),
+                Text(
+                  'Déposer pour envoyer',
+                  style: theme.textTheme.titleMedium,
+                ),
               ],
             ),
           ),
@@ -3093,8 +3114,11 @@ class _SeparateurDate extends StatelessWidget {
   String _libelle(DateTime date) {
     final maintenant = DateTime.now();
     final jour = DateTime(date.year, date.month, date.day);
-    final aujourdhui =
-        DateTime(maintenant.year, maintenant.month, maintenant.day);
+    final aujourdhui = DateTime(
+      maintenant.year,
+      maintenant.month,
+      maintenant.day,
+    );
     final ecart = aujourdhui.difference(jour).inDays;
     if (ecart == 0) return "Aujourd'hui";
     if (ecart == 1) return 'Hier';

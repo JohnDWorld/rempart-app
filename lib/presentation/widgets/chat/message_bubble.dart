@@ -22,6 +22,7 @@ import '../../../data/services/lecture_voix.dart';
 import '../../../data/services/matrix_service.dart';
 import '../../../data/services/transcription_vocale.dart';
 import '../adaptive/adaptive.dart';
+import '../common/avatar_anime.dart';
 import '../common/user_avatar.dart';
 import 'message_riche.dart';
 import 'texte_repliable.dart';
@@ -113,10 +114,12 @@ class MessageBubble extends ConsumerWidget {
     // l'autre, la taille changeait selon qu'il portait ou non une mise en
     // forme, donc selon qu'il venait d'un agent ou d'une personne.
     final styleCorps = theme.textTheme.bodyLarge!.copyWith(
-      fontSize: (theme.textTheme.bodyLarge!.fontSize ?? 15.5) *
+      fontSize:
+          (theme.textTheme.bodyLarge!.fontSize ?? 15.5) *
           ref.watch(tailleTexteProvider).facteur,
     );
     final colorScheme = theme.colorScheme;
+    final agent = _estUnAgent(ref);
 
     // Contenu à rendre : le message d'origine avec ses éditions appliquées.
     // `event` reste la référence d'identité (eventId, horodatage, statut), car
@@ -151,18 +154,19 @@ class MessageBubble extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            mainAxisAlignment:
-                isMine ? MainAxisAlignment.end : MainAxisAlignment.start,
+            mainAxisAlignment: isMine
+                ? MainAxisAlignment.end
+                : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               // Avatar (pour les messages des autres)
               if (!isMine && showAvatar)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: _buildSenderAvatar(context),
+                  child: _buildSenderAvatar(context, agent: agent),
                 )
               else if (!isMine)
-                const SizedBox(width: 40),
+                SizedBox(width: _tailleAvatar(agent: agent) + 8),
 
               // Bulle de message, et sous elle ses réactions
               Flexible(
@@ -177,8 +181,9 @@ class MessageBubble extends ConsumerWidget {
                       onDoubleTap: onDoubleTap,
                       onLongPress: onLongPress,
                       child: Container(
-                        constraints:
-                            BoxConstraints(maxWidth: _largeurBulle(context)),
+                        constraints: BoxConstraints(
+                          maxWidth: _largeurBulle(context),
+                        ),
                         // Bulle « posée » : dégradé très léger sur les miennes, liseré
                         // et ombre courte sur celles des autres. Une couleur plate sur
                         // un fond plat donne l'impression d'un tableur.
@@ -200,13 +205,16 @@ class MessageBubble extends ConsumerWidget {
                           border: isMine
                               ? null
                               : Border.all(color: colorScheme.outlineVariant),
-                          boxShadow:
-                              RempartTokens.ombreLegere(theme.brightness),
+                          boxShadow: RempartTokens.ombreLegere(
+                            theme.brightness,
+                          ),
                           borderRadius: BorderRadius.only(
-                            topLeft:
-                                const Radius.circular(RempartTokens.rayonBulle),
-                            topRight:
-                                const Radius.circular(RempartTokens.rayonBulle),
+                            topLeft: const Radius.circular(
+                              RempartTokens.rayonBulle,
+                            ),
+                            topRight: const Radius.circular(
+                              RempartTokens.rayonBulle,
+                            ),
                             bottomLeft: Radius.circular(
                               isMine ? RempartTokens.rayonBulle : 6,
                             ),
@@ -241,12 +249,12 @@ class MessageBubble extends ConsumerWidget {
                                         event.senderDisplayName,
                                         style: theme.textTheme.labelMedium
                                             ?.copyWith(
-                                          color: _couleurExpediteur(
-                                            event.senderId,
-                                            theme.brightness,
-                                          ),
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                              color: _couleurExpediteur(
+                                                event.senderId,
+                                                theme.brightness,
+                                              ),
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                       ),
                                     ),
                                   // Pièces jointes (images, fichiers)
@@ -292,9 +300,11 @@ class MessageBubble extends ConsumerWidget {
                                     // tout le corps, et non le seul jeton : « le mdp
                                     // du wifi est ... » en dit déjà trop.
                                     _PeutEtreMasque(
-                                      masquer: !affiche.isDeleted &&
+                                      masquer:
+                                          !affiche.isDeleted &&
                                           ressembleAUnSecret(
-                                              affiche.plaintextBody),
+                                            affiche.plaintextBody,
+                                          ),
                                       surFondPropre: isMine,
                                       // Le rendu riche ne pose aucune taille et lit
                                       // celle qu'il hérite : c'est par ce style que
@@ -303,7 +313,8 @@ class MessageBubble extends ConsumerWidget {
                                       // les deux.
                                       enfant: DefaultTextStyle.merge(
                                         style: styleCorps,
-                                        child: affiche.corpsFormate != null &&
+                                        child:
+                                            affiche.corpsFormate != null &&
                                                 !affiche.isDeleted
                                             ? MessageRiche(
                                                 formattedBody:
@@ -323,9 +334,10 @@ class MessageBubble extends ConsumerWidget {
                                                   color: isMine
                                                       ? colorScheme.onPrimary
                                                       : colorScheme.onSurface,
-                                                  fontStyle: affiche
-                                                              .isDeleted ||
-                                                          affiche.isUnableToDecrypt
+                                                  fontStyle:
+                                                      affiche.isDeleted ||
+                                                          affiche
+                                                              .isUnableToDecrypt
                                                       ? FontStyle.italic
                                                       : FontStyle.normal,
                                                 ),
@@ -340,16 +352,18 @@ class MessageBubble extends ConsumerWidget {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        DateFormat.Hm()
-                                            .format(event.originServerTs),
+                                        DateFormat.Hm().format(
+                                          event.originServerTs,
+                                        ),
                                         style: theme.textTheme.labelSmall
                                             ?.copyWith(
-                                          fontSize: 11,
-                                          color: isMine
-                                              ? colorScheme.onPrimary
-                                                  .withAlpha(190)
-                                              : colorScheme.onSurfaceVariant,
-                                        ),
+                                              fontSize: 11,
+                                              color: isMine
+                                                  ? colorScheme.onPrimary
+                                                        .withAlpha(190)
+                                                  : colorScheme
+                                                        .onSurfaceVariant,
+                                            ),
                                       ),
                                       if (modifie) ...[
                                         const SizedBox(width: 4),
@@ -360,9 +374,9 @@ class MessageBubble extends ConsumerWidget {
                                             fontStyle: FontStyle.italic,
                                             color: isMine
                                                 ? colorScheme.onPrimary
-                                                    .withAlpha(179)
+                                                      .withAlpha(179)
                                                 : colorScheme.onSurface
-                                                    .withAlpha(128),
+                                                      .withAlpha(128),
                                           ),
                                         ),
                                       ],
@@ -371,8 +385,10 @@ class MessageBubble extends ConsumerWidget {
                                         Icon(
                                           _iconeStatut(lu: lu),
                                           size: 14,
-                                          color: _couleurStatut(colorScheme,
-                                              lu: lu),
+                                          color: _couleurStatut(
+                                            colorScheme,
+                                            lu: lu,
+                                          ),
                                         ),
                                       ],
                                     ],
@@ -433,12 +449,38 @@ class MessageBubble extends ConsumerWidget {
   static Color _couleurExpediteur(String mxid, Brightness luminosite) =>
       RempartTokens.encreNom(mxid.hashCode.abs(), luminosite);
 
-  Widget _buildSenderAvatar(BuildContext context) {
-    return UserAvatar(
+  /// Un agent au kit animé, en tête-à-tête : son avatar est plus grand, et
+  /// s'ouvre en grand d'un appui. Seulement en tête-à-tête, où l'en-tête
+  /// demande déjà le kit : dans un groupe, chaque membre coûterait une requête.
+  bool _estUnAgent(WidgetRef ref) =>
+      !isMine &&
+      event.room.otherUserMxid == event.senderId &&
+      ref.watch(kitAvatarProvider(event.senderId)).value != null;
+
+  static double _tailleAvatar({required bool agent}) => agent ? 40 : 32;
+
+  Widget _buildSenderAvatar(BuildContext context, {required bool agent}) {
+    final avatar = UserAvatar(
       name: event.senderDisplayName,
       mxc: event.senderAvatarUri,
       client: event.room.client,
-      size: 32,
+      size: _tailleAvatar(agent: agent),
+    );
+    if (!agent) return avatar;
+    return Semantics(
+      button: true,
+      label: "Voir l'avatar en grand",
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => ouvrirAvatarEnGrand(
+            context,
+            room: event.room,
+            mxid: event.senderId,
+          ),
+          child: avatar,
+        ),
+      ),
     );
   }
 
@@ -487,18 +529,16 @@ class MessageBubble extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: couleurs.nom,
-                      ),
+                    fontWeight: FontWeight.bold,
+                    color: couleurs.nom,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   replyEvent?.texteApercu ?? '...',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
+                  style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: couleurs.texte),
                 ),
               ],
@@ -556,18 +596,19 @@ class MessageBubble extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: FontWeight.w500,
-                    color:
-                        isMine ? Theme.of(context).colorScheme.onPrimary : null,
+                    color: isMine
+                        ? Theme.of(context).colorScheme.onPrimary
+                        : null,
                   ),
                 ),
                 if (fileInfo?.formattedSize.isNotEmpty ?? false)
                   Text(
                     fileInfo!.formattedSize,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: isMine
-                              ? Colors.white70
-                              : Theme.of(context).colorScheme.outline,
-                        ),
+                      color: isMine
+                          ? Colors.white70
+                          : Theme.of(context).colorScheme.outline,
+                    ),
                   ),
               ],
             ),
@@ -808,9 +849,10 @@ class _VideoJointeState extends State<_VideoJointe> {
             Image.memory(
               vignette.octets,
               fit: BoxFit.cover,
-              cacheWidth: (_largeurBulle(context) *
-                      MediaQuery.devicePixelRatioOf(context))
-                  .round(),
+              cacheWidth:
+                  (_largeurBulle(context) *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .round(),
             )
           else
             const ColoredBox(color: Color(0xFF1B2433)),
@@ -840,8 +882,10 @@ class _VideoJointeState extends State<_VideoJointe> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   child: Text(
                     duree,
                     style: const TextStyle(color: Colors.white, fontSize: 12),
@@ -857,8 +901,10 @@ class _VideoJointeState extends State<_VideoJointe> {
     final ratio = vignette?.ratio ?? _ratioAnnonce(widget.event) ?? 16 / 9;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child:
-          AspectRatio(aspectRatio: ratio.clamp(9 / 16, 1.91), child: contenu),
+      child: AspectRatio(
+        aspectRatio: ratio.clamp(9 / 16, 1.91),
+        child: contenu,
+      ),
     );
   }
 }
@@ -1061,7 +1107,9 @@ class _QuiAReagi extends ConsumerWidget {
     return ListTile(
       leading: UserAvatar(
         name: nom,
-        mxc: room.unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid)).avatarUrl,
+        mxc: room
+            .unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid))
+            .avatarUrl,
         client: room.client,
         size: 40,
       ),
@@ -1224,9 +1272,9 @@ const _partLargeurBulle = 0.78;
 const _largeurMaxBulle = 560.0;
 
 double _largeurBulle(BuildContext context) => math.min(
-      MediaQuery.of(context).size.width * _partLargeurBulle,
-      _largeurMaxBulle,
-    );
+  MediaQuery.of(context).size.width * _partLargeurBulle,
+  _largeurMaxBulle,
+);
 
 class _BoutonReponse extends StatelessWidget {
   const _BoutonReponse({required this.texte, required this.onTap});
@@ -1403,11 +1451,11 @@ class _VocalJoint extends ConsumerWidget {
                 onPressed: chargement
                     ? null
                     : () => unawaited(
-                          lecteur.basculer(
-                            event,
-                            vitesse: ref.read(vitesseVocalProvider),
-                          ),
+                        lecteur.basculer(
+                          event,
+                          vitesse: ref.read(vitesseVocalProvider),
                         ),
+                      ),
                 // Sans elle, TalkBack et VoiceOver annonçaient « bouton », sans
                 // dire s'il lance ou arrête, sur le geste central du vocal.
                 tooltip: joue ? 'Pause' : 'Écouter le vocal',
@@ -1484,9 +1532,7 @@ class _VocalJoint extends ConsumerWidget {
               position > Duration.zero
                   ? '${_mmss(position)} / ${_mmss(duree)}'
                   : _mmss(duree),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: couleur,
-              ),
+              style: theme.textTheme.bodySmall?.copyWith(color: couleur),
             ),
           ),
           _TranscriptionVocal(event: event, couleur: couleur),
@@ -1520,35 +1566,35 @@ class _TranscriptionVocal extends StatelessWidget {
           child: switch ((texte, etat.echec)) {
             (_, final String echec) => Text(echec, style: discret),
             (null, _) => Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator.adaptive(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(couleur),
-                    ),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator.adaptive(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(couleur),
                   ),
-                  const SizedBox(width: 8),
-                  Text('Transcription...', style: discret),
-                ],
-              ),
-            ('', _) => Text(
-                'Aucune parole reconnue',
-                style: discret?.copyWith(fontStyle: FontStyle.italic),
-              ),
-            (final String texte, _) => TexteRepliable(
-                texte,
-                // Repliée à chaque autre vocal : la liste du fil réutilise
-                // ses éléments par position.
-                key: ValueKey(cleMedia(event)),
-                style: theme.textTheme.bodyMedium?.copyWith(color: couleur),
-                styleLien: discret?.copyWith(
-                  color: couleur.withValues(alpha: 0.7),
-                  fontWeight: FontWeight.w600,
                 ),
+                const SizedBox(width: 8),
+                Text('Transcription...', style: discret),
+              ],
+            ),
+            ('', _) => Text(
+              'Aucune parole reconnue',
+              style: discret?.copyWith(fontStyle: FontStyle.italic),
+            ),
+            (final String texte, _) => TexteRepliable(
+              texte,
+              // Repliée à chaque autre vocal : la liste du fil réutilise
+              // ses éléments par position.
+              key: ValueKey(cleMedia(event)),
+              style: theme.textTheme.bodyMedium?.copyWith(color: couleur),
+              styleLien: discret?.copyWith(
+                color: couleur.withValues(alpha: 0.7),
+                fontWeight: FontWeight.w600,
               ),
+            ),
           },
         );
       },
@@ -1600,7 +1646,8 @@ class _EtatEnvoi extends ConsumerWidget {
         ],
       );
     }
-    final enAttente = messages.any((m) => m.status.isSending) &&
+    final enAttente =
+        messages.any((m) => m.status.isSending) &&
         ref.watch(horsLigneProvider.select((v) => v.value ?? false));
     if (!enAttente) return const SizedBox.shrink();
     return Padding(
@@ -1652,18 +1699,17 @@ class _ActionsMessage extends StatelessWidget {
       required IconData icone,
       required String bulle,
       required VoidCallback onPressed,
-    }) =>
-        IconButton(
-          onPressed: onPressed,
-          tooltip: bulle,
-          icon: Icon(icone, size: 18),
-          color: couleur,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 32),
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        );
+    }) => IconButton(
+      onPressed: onPressed,
+      tooltip: bulle,
+      icon: Icon(icone, size: 18),
+      color: couleur,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 32),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
 
     final transcription = TranscriptionVocale.instance;
     return Padding(
@@ -1760,10 +1806,8 @@ class _BoutonVitesse extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               child: Text(
                 libelleVitesseVocal(vitesse),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: couleur,
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: couleur, fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -1809,10 +1853,10 @@ class _FormeOnde extends CustomPainter {
       final valeur = valeurs.isEmpty
           ? 0.35
           : valeurs[(i * valeurs.length / nombre).floor().clamp(
-                    0,
-                    valeurs.length - 1,
-                  )] /
-              1024;
+                  0,
+                  valeurs.length - 1,
+                )] /
+                1024;
       // Un minimum visible : une barre de hauteur nulle ferait un trou dans la
       // silhouette, qu'on lirait comme un défaut d'affichage.
       final hauteur = (valeur * size.height).clamp(3.0, size.height);

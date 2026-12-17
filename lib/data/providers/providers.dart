@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
@@ -601,8 +602,36 @@ final typingUsersProvider =
 /// chaque ouverture de la conversation (`autoDispose`) : une requête légère,
 /// et un kit reposé par l'Atelier paraît sans redémarrer l'app.
 final kitAvatarProvider = FutureProvider.autoDispose
+    .family<Map<String, Uri>?, String>(
+  (ref, mxid) => _lireKit(
+    ref.watch(matrixClientProvider),
+    mxid,
+    // Le carré de 128 px suffit à l'en-tête (44 points).
+    (mxc, client) => mxc.getThumbnailUri(client, width: 128, height: 128),
+  ),
+);
+
+/// Le kit en pleine définition, pour la grande vue de l'avatar. Il ne se rend
+/// qu'une fois toutes les images chargées : la grande vue garde les vignettes
+/// d'ici là, au lieu d'un rond vide.
+final kitAvatarOriginalProvider = FutureProvider.autoDispose
     .family<Map<String, Uri>?, String>((ref, mxid) async {
   final client = ref.watch(matrixClientProvider);
+  final kit = await _lireKit(
+    client,
+    mxid,
+    (mxc, client) => mxc.getDownloadUri(client),
+  );
+  if (kit == null || client == null) return null;
+  await Future.wait(kit.values.map((uri) => _charger(imageMedia(uri, client))));
+  return kit;
+});
+
+Future<Map<String, Uri>?> _lireKit(
+  matrix.Client? client,
+  String mxid,
+  Future<Uri> Function(Uri mxc, matrix.Client client) adresse,
+) async {
   if (client == null) return null;
   try {
     final reponse =
@@ -611,13 +640,41 @@ final kitAvatarProvider = FutureProvider.autoDispose
     if (kit == null) return null;
     return {
       for (final MapEntry(:key, :value) in kit.entries)
-        // Le carré de 128 px suffit à l'en-tête (36 points, densité 3).
-        key: await value.getThumbnailUri(client, width: 128, height: 128),
+        key: await adresse(value, client),
     };
   } catch (_) {
     return null;
   }
-});
+}
+
+/// Une image du serveur Matrix. Médias authentifiés depuis Matrix 1.11 : sans
+/// jeton, refusés (même raison que dans `UserAvatar`).
+ImageProvider imageMedia(Uri uri, matrix.Client client) {
+  final jeton = client.accessToken;
+  return NetworkImage(
+    uri.toString(),
+    headers: jeton == null ? null : {'Authorization': 'Bearer $jeton'},
+  );
+}
+
+/// Attend que [image] soit décodée (elle reste alors dans le cache d'images).
+Future<void> _charger(ImageProvider image) {
+  final fini = Completer<void>();
+  final flux = image.resolve(ImageConfiguration.empty);
+  late final ImageStreamListener ecoute;
+  void finir([Object? erreur]) {
+    flux.removeListener(ecoute);
+    if (fini.isCompleted) return;
+    erreur == null ? fini.complete() : fini.completeError(erreur);
+  }
+
+  ecoute = ImageStreamListener(
+    (_, _) => finir(),
+    onError: (erreur, _) => finir(erreur),
+  );
+  flux.addListener(ecoute);
+  return fini.future;
+}
 
 /// Identifiants des membres en train d'enregistrer un vocal dans une room.
 ///
