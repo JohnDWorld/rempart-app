@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/plateforme.dart';
 import '../data/providers/mode_theme.dart';
+import '../data/providers/pont_preferences.dart';
 import '../data/services/matrix_service.dart';
 import '../data/services/notification_service.dart';
 import '../presentation/widgets/common/messager_rempart.dart';
@@ -42,6 +43,8 @@ class RempartApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+    // Les réglages changés sur un autre appareil arrivent ici.
+    ref.watch(pontPreferencesProvider);
 
     // Toucher une notification ouvre la conversation concernée. Le service ne
     // connaît pas le routeur : on lui passe l'action ici.

@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:matrix/matrix.dart' as matrix;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preferences_compte.dart';
+
 /// Le statut que l'utilisateur montre aux autres.
 enum StatutChoisi {
   /// En ligne quand Rempart est à l'écran, absent sinon.
@@ -53,8 +55,6 @@ class StatutPresence {
 
   static final instance = StatutPresence._();
 
-  static const _cle = 'statut_presence';
-
   final choix = ValueNotifier(StatutChoisi.automatique);
   matrix.Client? _client;
   AppLifecycleListener? _ecoute;
@@ -72,7 +72,7 @@ class StatutPresence {
   Future<void> charger() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final nom = prefs.getString(_cle);
+      final nom = prefs.getString(cleStatutPresence);
       choix.value = StatutChoisi.values.firstWhere(
         (s) => s.name == nom,
         orElse: () => StatutChoisi.automatique,
@@ -90,15 +90,25 @@ class StatutPresence {
     _appliquer();
   }
 
+  /// Le statut suit le compte : choisi « Invisible » sur le téléphone, il
+  /// l'est aussi dans le navigateur ([PreferencesCompte]).
   Future<void> choisir(StatutChoisi nouveau) async {
     choix.value = nouveau;
     _appliquer();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cle, nouveau.name);
+      await prefs.setString(cleStatutPresence, nouveau.name);
     } catch (_) {
       // Sans persistance, le choix vaut pour la session.
+      return;
     }
+    await PreferencesCompte.instance.modifie(cleStatutPresence);
+  }
+
+  /// Reprend le statut qu'un autre appareil vient de choisir.
+  Future<void> recharger() async {
+    await charger();
+    _appliquer();
   }
 
   void _appliquer() {

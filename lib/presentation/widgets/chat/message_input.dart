@@ -30,6 +30,7 @@ class MessageInput extends StatefulWidget {
     this.onVocal,
     this.enabled = true,
     this.controleur,
+    this.focusNode,
   });
 
   final Function(String message) onSend;
@@ -60,6 +61,11 @@ class MessageInput extends StatefulWidget {
   /// légende d'une pièce jointe, et survit à la barre retirée pendant une
   /// recherche. Absent, le champ a le sien.
   final TextEditingController? controleur;
+
+  /// Le focus du champ, tenu par l'écran de conversation : c'est ainsi que
+  /// « Répondre » ouvre le clavier sur la citation qu'il vient de poser.
+  /// Absent, le champ a le sien.
+  final FocusNode? focusNode;
 
   @override
   State<MessageInput> createState() => _MessageInputState();
@@ -101,7 +107,8 @@ class _MessageInputState extends State<MessageInput> {
     ..addListener(_surControleur);
   // Le nœud porte lui-même l'écoute du clavier : un `Focus` autour du champ
   // ferait la même chose en ajoutant un cran d'imbrication.
-  late final _focusNode = FocusNode()..onKeyEvent = _surToucheClavier;
+  late final _focusNode = (widget.focusNode ?? FocusNode())
+    ..onKeyEvent = _surToucheClavier;
   late bool _hasText = _controller.text.trim().isNotEmpty;
 
   /// Extinction automatique : sans elle, quitter le champ sans envoyer
@@ -140,7 +147,13 @@ class _MessageInputState extends State<MessageInput> {
     }
     _controller.removeListener(_surControleur);
     if (widget.controleur == null) _controller.dispose();
-    _focusNode.dispose();
+    if (widget.focusNode == null) {
+      _focusNode.dispose();
+    } else {
+      // Le nœud survit à la barre (retirée pendant une recherche) : l'écoute
+      // du clavier pointe sur un état disparu, elle se retire avec lui.
+      _focusNode.onKeyEvent = null;
+    }
     super.dispose();
   }
 

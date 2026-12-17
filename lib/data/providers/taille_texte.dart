@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/preferences_compte.dart';
+
 /// Taille du texte des messages, au choix de l'utilisateur.
 ///
 /// Le réglage système d'Android ou d'iOS s'applique par-dessus celui-ci et
@@ -28,12 +30,10 @@ enum TailleTexte {
 final tailleTexteProvider =
     StateProvider<TailleTexte>((ref) => TailleTexte.normale);
 
-const _cle = 'taille_texte';
-
 Future<TailleTexte> chargerTailleTexte() async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    final nom = prefs.getString(_cle);
+    final nom = prefs.getString(cleTailleTexte);
     return TailleTexte.values.firstWhere(
       (t) => t.name == nom,
       orElse: () => TailleTexte.normale,
@@ -44,10 +44,14 @@ Future<TailleTexte> chargerTailleTexte() async {
 }
 
 /// Best-effort : sans persistance, le choix vaut pour la session, ce qui vaut
-/// mieux que de le refuser.
+/// mieux que de le refuser. Le choix suit le compte sur ses autres appareils
+/// ([PreferencesCompte]) ; le réglage du système, lui, reste celui de chacun.
 Future<void> enregistrerTailleTexte(TailleTexte taille) async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_cle, taille.name);
-  } catch (_) {}
+    await prefs.setString(cleTailleTexte, taille.name);
+  } catch (_) {
+    return;
+  }
+  await PreferencesCompte.instance.modifie(cleTailleTexte);
 }

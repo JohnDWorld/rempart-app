@@ -113,6 +113,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// partagé seul, et ce qu'on a tapé devient la légende d'une pièce jointe.
   /// Rempli par [_restaurerSaisie].
   late final _saisie = TextEditingController();
+
+  /// Le focus de la barre de saisie, tenu ici : « Répondre » doit ouvrir le
+  /// clavier sur la citation, et la barre ne sait pas d'où vient la citation
+  /// (un brouillon remis à l'ouverture ne doit rien ouvrir).
+  late final _focusSaisie = FocusNode();
   matrix.Event? _replyTo;
   matrix.Timeline? _timeline;
 
@@ -217,6 +222,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _saisie.removeListener(_surSaisie);
     _enregistrerBrouillon();
     _saisie.dispose();
+    _focusSaisie.dispose();
     _timeline?.cancelSubscriptions();
     super.dispose();
   }
@@ -1437,6 +1443,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // La citation fait partie du brouillon : sans cela, revenir dans la
     // conversation rendait le texte sans ce à quoi il répondait.
     _surSaisie();
+    // Répondre, c'est écrire : le champ prend le focus et le clavier s'ouvre,
+    // comme sur WhatsApp. Sans cela, la citation s'affichait et il fallait
+    // encore viser le champ (REMPART-37). L'appel suit le `pop` de la feuille
+    // d'options : le nœud devient l'enfant focalisé de la portée de l'écran,
+    // et reçoit le focus quand la feuille a fini de se retirer.
+    _focusSaisie.requestFocus();
   }
 
   void _cancelReply() {
@@ -2382,6 +2394,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         room: room,
                         onVocal: _envoyerVocal,
                         controleur: _saisie,
+                        focusNode: _focusSaisie,
                       ),
                   ],
                 ),

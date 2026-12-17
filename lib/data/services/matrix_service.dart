@@ -26,6 +26,7 @@ import 'contenu_media.dart';
 import 'enregistrement_photos.dart';
 import 'fichier_en_flux.dart';
 import 'notification_service.dart';
+import 'preferences_compte.dart';
 import 'statut_presence.dart';
 
 /// Service pour la gestion de la connexion et des opérations Matrix
@@ -188,6 +189,8 @@ class MatrixService {
       unawaited(EnregistrementPhotos.instance.ecouter(client));
       // En ligne à l'écran seulement, ou selon le statut choisi.
       StatutPresence.instance.brancher(client);
+      // Les réglages qui suivent le compte (thème, emoji « j'aime »...).
+      PreferencesCompte.instance.brancher(client);
       unawaited(_renommerAppareil(client));
     }
   }
