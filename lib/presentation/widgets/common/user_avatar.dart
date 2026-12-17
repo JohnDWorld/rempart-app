@@ -71,7 +71,15 @@ class UserAvatar extends StatelessWidget {
       return FutureBuilder<Uri>(
         // Miniature demandée au triple de la taille logique, pour rester nette
         // sur les écrans à forte densité.
-        future: mxc.getThumbnailUri(client, width: size * 3, height: size * 3),
+        future: mxc.getThumbnailUri(
+          client,
+          width: size * 3,
+          height: size * 3,
+          // Synapse n'a pas de vignette recadrée au-delà de 96 px : plus
+          // grand, il rendrait celle-là, floue une fois agrandie (l'avatar
+          // d'un agent, 56 points).
+          method: size * 3 > 96 ? ThumbnailMethod.scale : ThumbnailMethod.crop,
+        ),
         builder: (context, snapshot) => _avatar(
           context,
           snapshot.data?.toString(),

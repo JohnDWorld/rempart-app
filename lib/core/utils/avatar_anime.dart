@@ -21,15 +21,28 @@ const expressionsKit = {
   'travail',
 };
 
-/// Le kit lu dans le profil : expression vers média `mxc://`, ou `null` s'il
-/// n'y en a pas d'utilisable. Le champ vient d'un tiers : une expression
-/// inconnue ou une valeur qui n'est pas un média Matrix est écartée, et sans
-/// « neutre », rien sur quoi retomber, donc pas de kit.
+/// Les boucles vidéo du kit, des WebP animés (figurines 3D de l'Atelier) :
+/// quand elles existent, elles remplacent l'animation montée à partir des
+/// images fixes. Un WebP animé et non une vidéo : Flutter le lit comme une
+/// image sur Android, iOS et le web, sans lecteur, quand iOS ne lit pas le
+/// webm. Format attendu : carré de 384 px, cadrage et fond de « neutre ».
+const bouclesVideoKit = {
+  BoucleAvatar.repos: 'boucle_repos',
+  BoucleAvatar.reflechit: 'boucle_reflechit',
+  BoucleAvatar.travaille: 'boucle_travail',
+};
+
+/// Le kit lu dans le profil : expression (ou boucle vidéo) vers média
+/// `mxc://`, ou `null` s'il n'y en a pas d'utilisable. Le champ vient d'un
+/// tiers : une clé inconnue ou une valeur qui n'est pas un média Matrix est
+/// écartée, et sans « neutre », rien sur quoi retomber, donc pas de kit.
 Map<String, Uri>? lireKitAvatar(Object? valeur) {
   if (valeur is! Map) return null;
   final kit = <String, Uri>{};
   for (final MapEntry(:key, :value) in valeur.entries) {
-    if (!expressionsKit.contains(key) || value is! String) continue;
+    final connue =
+        expressionsKit.contains(key) || bouclesVideoKit.containsValue(key);
+    if (!connue || value is! String) continue;
     final uri = Uri.tryParse(value);
     if (uri == null || uri.scheme != 'mxc' || uri.host.isEmpty) continue;
     kit[key as String] = uri;

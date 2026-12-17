@@ -49,7 +49,7 @@ class AvatarAnime extends ConsumerStatefulWidget {
 }
 
 class _AvatarAnimeState extends ConsumerState<AvatarAnime>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, SuiviBoucle {
   /// Un cycle commun à toutes les boucles ; chaque période en est un diviseur,
   /// pour qu'aucune ne saute au bouclage.
   static const _cycleMs = 4000.0;
@@ -58,15 +58,16 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
     duration: Duration(milliseconds: _cycleMs.toInt()),
   );
 
-  Timer? _revoir;
-  DateTime? _ecritDepuis;
-  String? _dernierId;
-  DateTime? _dernierVu;
   Map<String, Uri>? _precharge;
 
   @override
+  matrix.Room get salonSuivi => widget.room;
+
+  @override
+  String get compteSuivi => widget.mxid;
+
+  @override
   void dispose() {
-    _revoir?.cancel();
     _horloge.dispose();
     super.dispose();
   }
@@ -91,7 +92,8 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
 
     final images = _images(kit);
     _prechargerUneFois(kit, images);
-    final etat = widget.forcer ?? _etat();
+    final etat = widget.forcer ?? boucleDuMoment();
+    final video = reduit ? null : images[bouclesVideoKit[etat]];
 
     final avatar = SizedBox.square(
       dimension: widget.size,
@@ -105,15 +107,19 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
             : enfant,
         child: KeyedSubtree(
           key: ValueKey(etat),
-          child: AnimatedBuilder(
-            animation: _horloge,
-            builder: (context, _) => _boucle(
-              etat,
-              (cle) => images[cle] ?? images['neutre']!,
-              reduit ? 0 : _horloge.value * _cycleMs,
-              reduit: reduit,
-            ),
-          ),
+          // La boucle vidéo du kit si l'Atelier l'a fournie : elle se joue
+          // seule, comme une image animée.
+          child: video != null
+              ? _Rond(image: video, taille: widget.size)
+              : AnimatedBuilder(
+                  animation: _horloge,
+                  builder: (context, _) => _boucle(
+                    etat,
+                    (cle) => images[cle] ?? images['neutre']!,
+                    reduit ? 0 : _horloge.value * _cycleMs,
+                    reduit: reduit,
+                  ),
+                ),
         ),
       ),
     );
@@ -133,44 +139,6 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
         ),
       ),
     );
-  }
-
-  /// La boucle du moment, et un rendez-vous pour la reposer quand le temps
-  /// seul la fera changer (« réfléchit » qui devient « travaille »).
-  BoucleAvatar _etat() {
-    // Un nouveau message passe par le sync, la saisie aussi.
-    ref.watch(syncTickProvider);
-    final ecrit =
-        (ref.watch(typingUsersProvider(widget.room.id)).value ??
-                const <String>[])
-            .contains(widget.mxid);
-    final maintenant = DateTime.now();
-    _ecritDepuis = ecrit ? (_ecritDepuis ?? maintenant) : null;
-
-    final dernier = widget.room.lastEvent;
-    if (dernier?.eventId != _dernierId) {
-      _dernierId = dernier?.eventId;
-      // L'heure du serveur, sauf si elle est en avance sur la nôtre : prise
-      // telle quelle, elle le ferait parler jusqu'à ce que l'horloge la
-      // rattrape.
-      final ts = dernier?.originServerTs;
-      _dernierVu = ts == null || ts.isAfter(maintenant) ? maintenant : ts;
-    }
-
-    final r = boucleAvatar(
-      maintenant: maintenant,
-      ecritDepuis: _ecritDepuis,
-      dernierMessage: dernier == null ? null : _dernierVu,
-      dernierEstDeLui: dernier?.senderId == widget.mxid,
-    );
-    _revoir?.cancel();
-    final revoir = r.revoir;
-    if (revoir != null) {
-      _revoir = Timer(revoir, () {
-        if (mounted) setState(() {});
-      });
-    }
-    return r.boucle;
   }
 
   Map<String, ImageProvider> _images(Map<String, Uri> kit) => {
@@ -255,6 +223,63 @@ class _AvatarAnimeState extends ConsumerState<AvatarAnime>
     if (p < 0.5) return 1;
     if (p < 0.8) return 1 - (p - 0.5) / 0.3;
     return 0;
+  }
+}
+
+/// Suit ce que fait [compteSuivi] dans [salonSuivi] pour choisir sa boucle
+/// (voir `boucleAvatar`) : l'avatar animé, et la bulle qui le montre au
+/// travail sous le dernier message.
+mixin SuiviBoucle<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  matrix.Room get salonSuivi;
+  String get compteSuivi;
+
+  Timer? _revoir;
+  DateTime? _ecritDepuis;
+  String? _dernierId;
+  DateTime? _dernierVu;
+
+  @override
+  void dispose() {
+    _revoir?.cancel();
+    super.dispose();
+  }
+
+  /// La boucle du moment, et un rendez-vous pour la reposer quand le temps
+  /// seul la fera changer (« réfléchit » qui devient « travaille »).
+  BoucleAvatar boucleDuMoment() {
+    // Un nouveau message passe par le sync, la saisie aussi.
+    ref.watch(syncTickProvider);
+    final ecrit =
+        (ref.watch(typingUsersProvider(salonSuivi.id)).value ??
+                const <String>[])
+            .contains(compteSuivi);
+    final maintenant = DateTime.now();
+    _ecritDepuis = ecrit ? (_ecritDepuis ?? maintenant) : null;
+
+    final dernier = salonSuivi.lastEvent;
+    if (dernier?.eventId != _dernierId) {
+      _dernierId = dernier?.eventId;
+      // L'heure du serveur, sauf si elle est en avance sur la nôtre : prise
+      // telle quelle, elle le ferait parler jusqu'à ce que l'horloge la
+      // rattrape.
+      final ts = dernier?.originServerTs;
+      _dernierVu = ts == null || ts.isAfter(maintenant) ? maintenant : ts;
+    }
+
+    final r = boucleAvatar(
+      maintenant: maintenant,
+      ecritDepuis: _ecritDepuis,
+      dernierMessage: dernier == null ? null : _dernierVu,
+      dernierEstDeLui: dernier?.senderId == compteSuivi,
+    );
+    _revoir?.cancel();
+    final revoir = r.revoir;
+    if (revoir != null) {
+      _revoir = Timer(revoir, () {
+        if (mounted) setState(() {});
+      });
+    }
+    return r.boucle;
   }
 }
 

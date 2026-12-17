@@ -27,6 +27,11 @@ import '../common/user_avatar.dart';
 import 'message_riche.dart';
 import 'texte_repliable.dart';
 
+
+/// L'avatar d'un agent au kit animé à côté de ses bulles, en tête-à-tête :
+/// assez grand pour qu'on voie l'agent, quand les 32 points d'une personne
+/// n'en montrent qu'une pastille (40 en 1.0.0+161 : trop peu pour se voir).
+const tailleAvatarAgent = 56.0;
 /// Bulle de message dans le chat (utilise les Events Matrix)
 class MessageBubble extends ConsumerWidget {
   const MessageBubble({
@@ -426,8 +431,8 @@ class MessageBubble extends ConsumerWidget {
           ),
           if (!isMine && !event.redacted)
             Padding(
-              // Sous la bulle, pas sous l'avatar (32 + 8).
-              padding: const EdgeInsets.only(left: 40),
+              // Sous la bulle, pas sous l'avatar.
+              padding: EdgeInsets.only(left: _tailleAvatar(agent: agent) + 8),
               child: _ActionsMessage(
                 event: event,
                 timeline: timeline,
@@ -457,7 +462,8 @@ class MessageBubble extends ConsumerWidget {
       event.room.otherUserMxid == event.senderId &&
       ref.watch(kitAvatarProvider(event.senderId)).value != null;
 
-  static double _tailleAvatar({required bool agent}) => agent ? 40 : 32;
+  static double _tailleAvatar({required bool agent}) =>
+      agent ? tailleAvatarAgent : 32;
 
   Widget _buildSenderAvatar(BuildContext context, {required bool agent}) {
     final avatar = UserAvatar(

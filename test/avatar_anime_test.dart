@@ -26,6 +26,20 @@ void main() {
       expect(kit.keys, ['neutre']);
     });
 
+    test('garde les boucles vidéo, à côté des expressions', () {
+      final kit = lireKitAvatar({
+        'neutre': 'mxc://s/a',
+        'boucle_reflechit': 'mxc://s/r',
+        'boucle_travail': 'mxc://s/t',
+        'boucle_repos': 'mxc://s/o',
+        'boucle_parle': 'mxc://s/p', // boucle que l'app ne connaît pas
+      })!;
+      expect(kit[bouclesVideoKit[BoucleAvatar.reflechit]], Uri.parse('mxc://s/r'));
+      expect(kit[bouclesVideoKit[BoucleAvatar.travaille]], Uri.parse('mxc://s/t'));
+      expect(kit[bouclesVideoKit[BoucleAvatar.repos]], Uri.parse('mxc://s/o'));
+      expect(kit.length, 4);
+    });
+
     test('sans neutre, ou illisible, pas de kit', () {
       expect(lireKitAvatar({'parle': 'mxc://s/b'}), isNull);
       expect(lireKitAvatar(null), isNull);

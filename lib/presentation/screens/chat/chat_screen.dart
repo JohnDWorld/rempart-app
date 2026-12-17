@@ -54,6 +54,7 @@ import '../../widgets/chat/informations_message.dart';
 import '../../widgets/chat/lecteur_video.dart';
 import '../../widgets/chat/message_bubble.dart';
 import '../../widgets/chat/message_input.dart';
+import '../../widgets/chat/panneau_agent.dart';
 import '../../widgets/chat/selection_texte.dart';
 import '../../widgets/chat/visionneuse_image.dart';
 import '../../widgets/common/avatar_anime.dart';
@@ -117,6 +118,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   /// Vrai pendant une demande d'historique, pour ne pas en lancer dix.
   bool _chargementHistorique = false;
+
+  /// Le message le plus récent est à l'écran : le panneau d'un agent se
+  /// déplie, il se replie quand on remonte l'historique.
+  bool _auBasDuFil = true;
 
   /// Dernier événement pour lequel un accusé de lecture est parti.
   ///
@@ -2096,8 +2101,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// ancien. Sans ce déclencheur, la timeline restait figée aux 50 événements
   /// demandés au premier chargement, et remonter plus loin était impossible.
   void _surDefilement() {
-    if (_isSearching || _chargementHistorique) return;
     final positions = _itemPositionsListener.itemPositions.value;
+    final auBas = positions.isEmpty || positions.any((p) => p.index == 0);
+    if (auBas != _auBasDuFil) setState(() => _auBasDuFil = auBas);
+    if (_isSearching || _chargementHistorique) return;
     if (positions.isEmpty) return;
     final plusAncienVisible = positions
         .map((p) => p.index)
@@ -2380,7 +2387,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ),
             ),
-            _voileHaut(hautSecurite),
+            _voileHaut(room, hautSecurite),
             _enteteFlottante(room, events, hautSecurite),
             Positioned.fill(
               child: IgnorePointer(
@@ -2407,29 +2414,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// télescoper avec l'heure et l'îlot dynamique. Un aplat opaque ferait une
   /// barre, ce que la refonte a précisément retiré ; un dégradé qui s'éteint
   /// juste sous les pastilles suffit à décoller le texte du système.
-  Widget _voileHaut(double hautSecurite) {
+  Widget _voileHaut(matrix.Room room, double hautSecurite) {
     final couleurs = Theme.of(context).colorScheme;
+    // Panneau d'un agent déplié : le voile descend jusque sous lui, plein
+    // jusqu'à son bord, sans quoi le fil défilait entre les boutons du haut,
+    // à la place de la pastille, et transparaissait au bas du panneau.
+    final deplie = _panneauDeplie(room);
+    const fondu = 24.0;
+    final hauteur = deplie
+        ? hautSecurite +
+              RempartTokens.espaceS +
+              PanneauAgent.hauteur(_tailleAvatarPanneau(context)) +
+              fondu
+        : hautSecurite + _hauteurPilule;
+    final voile = couleurs.surface.withValues(alpha: deplie ? 0.97 : 0.92);
+    final milieu = deplie ? voile : voile.withValues(alpha: 0.46);
+    final arret = deplie ? 1 - fondu / hauteur : 0.5;
     return Positioned(
       top: 0,
       left: 0,
       right: 0,
-      height: hautSecurite + _hauteurPilule,
       child: IgnorePointer(
-        child: DecoratedBox(
+        child: AnimatedContainer(
+          duration: dureeAnimation(context, const Duration(milliseconds: 250)),
+          curve: Curves.easeOutCubic,
+          height: hauteur,
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                couleurs.surface.withValues(alpha: 0.92),
-                couleurs.surface.withValues(alpha: 0),
-              ],
+              colors: [voile, milieu, voile.withValues(alpha: 0)],
+              stops: [0, arret, 1],
             ),
           ),
         ),
       ),
     );
   }
+
+
 
   /// En-tête à la Telegram : des pastilles posées sur le fil, et non une
   /// barre pleine largeur.
@@ -2472,146 +2495,201 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final monBot = mxid == null
         ? null
         : ref.watch(mesBotsProvider).value?[mxid];
+    final agent = _aUnPanneau(room);
+    final deplie = _panneauDeplie(room);
     return Padding(
       padding: EdgeInsets.only(
         top: hautSecurite + RempartTokens.espaceS,
         left: RempartTokens.espaceS,
         right: RempartTokens.espaceS,
       ),
-      child: Column(
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          Row(
+          Column(
             children: [
-              _Pastille(
-                child: IconButton(
-                  icon: Icon(iconeRetour),
-                  tooltip: 'Retour',
-                  onPressed: () {
-                    // En recherche, le retour ferme d'abord la recherche.
-                    if (_isSearching) {
-                      _fermerRecherche();
-                      return;
-                    }
-                    if (widget.enPanneau) {
-                      ref.read(selectedRoomIdProvider.notifier).state = null;
-                      return;
-                    }
-                    // `go` et non `pop` : le retour doit ramener à l'accueil
-                    // d'où qu'on vienne (notification, lien, liste).
-                    context.go('/home');
-                  },
-                ),
-              ),
-              const SizedBox(width: RempartTokens.espaceS),
-              Expanded(
-                child: _Pastille(
-                  child: SizedBox(
-                    height: _hauteurPilule,
-                    child: Padding(
-                      // L'avatar se loge dans l'arrondi de la capsule, à égale
-                      // distance de son bord : les deux cercles sont concentriques.
-                      padding: EdgeInsets.only(
-                        left: _isSearching
-                            ? RempartTokens.espaceM
-                            : (_hauteurPilule - _tailleAvatarEnTete) / 2,
-                        right: RempartTokens.espaceM,
-                      ),
-                      child: _isSearching
-                          ? TextField(
-                              controller: _searchController,
-                              autofocus: true,
-                              textInputAction: TextInputAction.search,
-                              onChanged: (value) =>
-                                  setState(() => _searchQuery = value),
-                              decoration: const InputDecoration(
-                                hintText: 'Rechercher dans la conversation',
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                filled: false,
-                                isCollapsed: true,
-                              ),
-                            )
-                          : _buildAppBarTitle(room, isIOS: false),
+              Row(
+                children: [
+                  _Pastille(
+                    child: IconButton(
+                      icon: Icon(iconeRetour),
+                      tooltip: 'Retour',
+                      onPressed: () {
+                        // En recherche, le retour ferme d'abord la recherche.
+                        if (_isSearching) {
+                          _fermerRecherche();
+                          return;
+                        }
+                        if (widget.enPanneau) {
+                          ref.read(selectedRoomIdProvider.notifier).state = null;
+                          return;
+                        }
+                        // `go` et non `pop` : le retour doit ramener à l'accueil
+                        // d'où qu'on vienne (notification, lien, liste).
+                        context.go('/home');
+                      },
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: RempartTokens.espaceS),
-              if (_isSearching)
-                _Pastille(
-                  child: IconButton(
-                    icon: const Icon(Icons.close),
-                    tooltip: 'Fermer la recherche',
-                    onPressed: _fermerRecherche,
-                  ),
-                )
-              else ...[
-                _Pastille(
-                  child: IconButton(
-                    icon: const Icon(Icons.search),
-                    tooltip: 'Rechercher dans la conversation',
-                    onPressed: _ouvrirRecherche,
-                  ),
-                ),
-                const SizedBox(width: RempartTokens.espaceS),
-                _Pastille(
-                  child: MenuAdaptatif<String>(
-                    tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-                    onSelected: (value) {
-                      if (value == 'mute') {
-                        unawaited(_basculerSourdine(room));
-                      } else if (value == 'info') {
-                        _ouvrirFiche(room);
-                      } else if (value == 'config' && monBot != null) {
-                        unawaited(_configurerBot(monBot));
-                      }
-                    },
-                    entrees: [
-                      EntreeMenu(
-                        valeur: 'mute',
-                        libelle: _estEnSourdine(room)
-                            ? 'Réactiver les notifications'
-                            : 'Mettre en sourdine',
+                  const SizedBox(width: RempartTokens.espaceS),
+                  if (deplie)
+                    const Spacer()
+                  else
+                    Expanded(
+                      child: _Pastille(
+                        child: SizedBox(
+                          height: _hauteurPilule,
+                          child: Padding(
+                            // L'avatar se loge dans l'arrondi de la capsule, à égale
+                            // distance de son bord : les deux cercles sont concentriques.
+                            padding: EdgeInsets.only(
+                              left: _isSearching
+                                  ? RempartTokens.espaceM
+                                  : (_hauteurPilule - _tailleAvatarEnTete) / 2,
+                              right: RempartTokens.espaceM,
+                            ),
+                            child: _isSearching
+                                ? TextField(
+                                    controller: _searchController,
+                                    autofocus: true,
+                                    textInputAction: TextInputAction.search,
+                                    onChanged: (value) =>
+                                        setState(() => _searchQuery = value),
+                                    decoration: const InputDecoration(
+                                      hintText: 'Rechercher dans la conversation',
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      filled: false,
+                                      isCollapsed: true,
+                                    ),
+                                  )
+                                : _buildAppBarTitle(room, isIOS: false),
+                          ),
+                        ),
                       ),
-                      // Le canal officiel n'a rien à modifier : ni membres, ni
-                      // nom, ni départ.
-                      if (!room.estCanalOfficiel)
-                        EntreeMenu(
-                          valeur: 'info',
-                          libelle: room.otherUserMxid != null
-                              ? 'Infos du contact'
-                              : 'Infos du groupe',
-                        ),
-                      // Seul le propriétaire configure un bot : l'entrée ne
-                      // paraît que pour les siens (« Mes bots »).
-                      if (monBot != null)
-                        const EntreeMenu(
-                          valeur: 'config',
-                          libelle: 'Configurer le bot',
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: RempartTokens.espaceS),
-          // Bandeau : chiffrement, ou compte des résultats en recherche.
-          _Pastille(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: RempartTokens.espaceS,
-              ),
-              child: _isSearching
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Text(
-                        _texteRecherche(events.length),
-                        style: theme.textTheme.bodySmall,
+                    ),
+                  const SizedBox(width: RempartTokens.espaceS),
+                  if (_isSearching)
+                    _Pastille(
+                      child: IconButton(
+                        icon: const Icon(Icons.close),
+                        tooltip: 'Fermer la recherche',
+                        onPressed: _fermerRecherche,
                       ),
                     )
-                  : EncryptionBanner(room: room, avecFond: false),
+                  else ...[
+                    _Pastille(
+                      child: IconButton(
+                        icon: const Icon(Icons.search),
+                        tooltip: 'Rechercher dans la conversation',
+                        onPressed: _ouvrirRecherche,
+                      ),
+                    ),
+                    const SizedBox(width: RempartTokens.espaceS),
+                    _Pastille(
+                      child: MenuAdaptatif<String>(
+                        tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+                        onSelected: (value) {
+                          if (value == 'mute') {
+                            unawaited(_basculerSourdine(room));
+                          } else if (value == 'info') {
+                            _ouvrirFiche(room);
+                          } else if (value == 'config' && monBot != null) {
+                            unawaited(_configurerBot(monBot));
+                          }
+                        },
+                        entrees: [
+                          EntreeMenu(
+                            valeur: 'mute',
+                            libelle: _estEnSourdine(room)
+                                ? 'Réactiver les notifications'
+                                : 'Mettre en sourdine',
+                          ),
+                          // Le canal officiel n'a rien à modifier : ni membres, ni
+                          // nom, ni départ.
+                          if (!room.estCanalOfficiel)
+                            EntreeMenu(
+                              valeur: 'info',
+                              libelle: room.otherUserMxid != null
+                                  ? 'Infos du contact'
+                                  : 'Infos du groupe',
+                            ),
+                          // Seul le propriétaire configure un bot : l'entrée ne
+                          // paraît que pour les siens (« Mes bots »).
+                          if (monBot != null)
+                            const EntreeMenu(
+                              valeur: 'config',
+                              libelle: 'Configurer le bot',
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              // La place du panneau, posé par-dessus (voir plus bas) : l'avatar
+              // déborde sur la rangée des boutons.
+              if (agent)
+                AnimatedSize(
+                  duration: dureeAnimation(
+                    context,
+                    const Duration(milliseconds: 250),
+                  ),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: deplie
+                        ? PanneauAgent.hauteur(_tailleAvatarPanneau(context)) -
+                              _hauteurPilule
+                        : 0,
+                  ),
+                ),
+              const SizedBox(height: RempartTokens.espaceS),
+              // Bandeau : chiffrement, ou compte des résultats en recherche.
+              _Pastille(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: RempartTokens.espaceS,
+                  ),
+                  child: _isSearching
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            _texteRecherche(events.length),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        )
+                      : EncryptionBanner(room: room, avecFond: false),
+                ),
+              ),
+            ],
+          ),
+          // L'avatar centré entre les boutons, grand, son nom dessous ; le
+          // reste de la largeur laisse passer les touchers vers la rangée.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: AnimatedSwitcher(
+              duration: dureeAnimation(
+                context,
+                const Duration(milliseconds: 200),
+              ),
+              child: deplie && mxid != null
+                  ? Center(
+                      child: PanneauAgent(
+                        room: room,
+                        mxid: mxid,
+                        nom:
+                            ref.watch(nomContactProvider(mxid)) ??
+                            room.displayName,
+                        taille: _tailleAvatarPanneau(context),
+                        pastille: (enfant) => _Pastille(child: enfant),
+                        onTapNom: () => _ouvrirFiche(room),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ),
         ],
@@ -2627,6 +2705,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   /// Hauteur du bandeau posé sous elles (chiffrement ou recherche).
   static const _hauteurBandeau = 32.0;
+
+  /// Un agent au kit animé a un panneau sous la rangée du haut.
+  bool _aUnPanneau(matrix.Room room) {
+    final mxid = room.otherUserMxid;
+    return !_isSearching &&
+        mxid != null &&
+        ref.watch(kitAvatarProvider(mxid)).value != null;
+  }
+
+  /// Il se replie en pastille pour laisser la place : clavier ouvert, ou
+  /// historique remonté.
+  bool _panneauDeplie(matrix.Room room) =>
+      _aUnPanneau(room) &&
+      _auBasDuFil &&
+      MediaQuery.viewInsetsOf(context).bottom == 0;
+
+  /// L'avatar du panneau d'un agent : grand, mais logé entre le bouton retour
+  /// et les deux boutons de droite, autour desquels il est centré (de chaque
+  /// côté : la marge, deux boutons ronds de 48 points et leur écart).
+  static double _tailleAvatarPanneau(BuildContext context) {
+    final ecran = MediaQuery.sizeOf(context);
+    final place = math.min(ecran.width, _largeurMaxFil) - 2 * 120;
+    return math.min((ecran.height * 0.15).clamp(88.0, 140.0), place);
+  }
 
   static bool _memeJour(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;

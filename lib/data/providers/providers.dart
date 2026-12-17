@@ -640,7 +640,11 @@ Future<Map<String, Uri>?> _lireKit(
     if (kit == null) return null;
     return {
       for (final MapEntry(:key, :value) in kit.entries)
-        key: await adresse(value, client),
+        // Une boucle vidéo se lit en entier : la vignette d'un WebP animé
+        // n'en garderait, au mieux, que la première image.
+        key: bouclesVideoKit.containsValue(key)
+            ? await value.getDownloadUri(client)
+            : await adresse(value, client),
     };
   } catch (_) {
     return null;

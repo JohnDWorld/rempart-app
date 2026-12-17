@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart';
 import 'package:rempart_app/data/providers/providers.dart';
 import 'package:rempart_app/data/services/client_rempart.dart';
 import 'package:rempart_app/presentation/widgets/chat/message_bubble.dart';
+import 'package:rempart_app/presentation/widgets/chat/panneau_agent.dart';
 import 'package:rempart_app/presentation/widgets/common/user_avatar.dart';
 
 /// Base factice : le moindre accès lèverait, ce qui prouve qu'il n'y en a pas.
@@ -73,7 +74,8 @@ void main() {
     t,
   ) async {
     final avatar = await avatarDe(t, _agent, salon(contact: _agent));
-    expect(avatar.size, 40);
+    expect(avatar.size, tailleAvatarAgent);
+    expect(tailleAvatarAgent, greaterThanOrEqualTo(56));
     expect(enGrand(), findsOneWidget);
   });
 
@@ -87,5 +89,61 @@ void main() {
     final avatar = await avatarDe(t, _agent, salon());
     expect(avatar.size, 32);
     expect(enGrand(), findsNothing);
+  });
+
+  group('PanneauAgent', () {
+    /// Le panneau de l'agent, quand [dernier] vient d'arriver.
+    Future<void> panneau(WidgetTester t, Event dernier) async {
+      final room = salon(contact: _agent)..lastEvent = dernier;
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            matrixClientProvider.overrideWithValue(null),
+            // Sans images : seul ce que dit le panneau est en jeu ici.
+            kitAvatarProvider.overrideWith((ref, mxid) async => null),
+            kitAvatarOriginalProvider.overrideWith((ref, mxid) async => null),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: PanneauAgent(
+                room: room,
+                mxid: _agent,
+                nom: 'Heimdall',
+                taille: 96,
+                pastille: (enfant) => enfant,
+                onTapNom: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+    }
+
+    Event message(String expediteur, DateTime quand) => Event(
+      type: EventTypes.Message,
+      content: {'msgtype': MessageTypes.Text, 'body': 'Bonjour'},
+      room: salon(contact: _agent),
+      eventId: EventId(r'$dernier'),
+      senderId: UserId(expediteur),
+      originServerTs: quand,
+    );
+
+    testWidgets('après mon message, son nom et « Réfléchit… »', (t) async {
+      await panneau(t, message('@moi:rempart.test', DateTime.now()));
+      expect(find.text('Heimdall'), findsOneWidget);
+      expect(find.text('Réfléchit…'), findsOneWidget);
+      expect(find.byIcon(Icons.psychology_outlined), findsOneWidget);
+    });
+
+    testWidgets('au repos, son nom seul', (t) async {
+      await panneau(
+        t,
+        message(_agent, DateTime.now().subtract(const Duration(seconds: 10))),
+      );
+      expect(find.text('Heimdall'), findsOneWidget);
+      expect(find.text('Réfléchit…'), findsNothing);
+      expect(find.byType(Icon), findsNothing);
+    });
   });
 }
