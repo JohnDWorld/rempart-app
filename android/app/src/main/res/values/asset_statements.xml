@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lu par le manifeste (asset_statements) : voir son commentaire. -->
+    <string name="asset_statements" translatable="false">[{\"include\": \"https://rempart-messenger.fr/.well-known/assetlinks.json\"}]</string>
+</resources>

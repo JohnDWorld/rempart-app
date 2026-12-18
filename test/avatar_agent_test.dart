@@ -94,7 +94,9 @@ void main() {
   group('PanneauAgent', () {
     /// Le panneau de l'agent, quand [dernier] vient d'arriver.
     Future<void> panneau(WidgetTester t, Event dernier) async {
-      final room = salon(contact: _agent)..lastEvent = dernier;
+      final room = salon(contact: _agent)
+        // ignore: invalid_use_of_internal_member
+        ..lastEvent = dernier;
       await t.pumpWidget(
         ProviderScope(
           overrides: [

@@ -125,6 +125,15 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Les identifiants enregistres pour rempart-messenger.fr valent aussi
+             pour l'application : le site le declare dans son
+             .well-known/assetlinks.json (relation get_login_creds), et l'appli
+             le dit ici en retour. Un gestionnaire de mots de passe (Google,
+             Proton Pass) propose alors ceux du site dans les champs de
+             connexion, au lieu de n'en trouver aucun. -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
         <!-- Android Auto : Rempart est une messagerie, ses notifications de
              conversation s'affichent dans la voiture (lecture a voix haute,
              reponse dictee). Elles portent pour cela "Repondre" et "Marquer
