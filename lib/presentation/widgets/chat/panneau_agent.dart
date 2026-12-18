@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:matrix/matrix.dart' as matrix;
@@ -47,6 +49,19 @@ class PanneauAgent extends ConsumerStatefulWidget {
   /// La hauteur à réserver sous l'avatar, ligne d'état comprise, pour que rien
   /// ne bouge quand elle paraît.
   static double hauteur(double taille) => taille - recouvrement + 52;
+
+  /// Le diamètre de l'avatar sur un écran de taille [ecran] : un dixième de sa
+  /// hauteur, entre 64 et 96 points, et jamais plus que la place laissée entre
+  /// le bouton retour et les deux boutons de droite (de chaque côté : la
+  /// marge, deux boutons ronds de 48 points et leur écart).
+  ///
+  /// À mi-chemin de l'avatar de 44 points de la pastille (1.0.0+161) et des
+  /// 140 points de la 164, que John a trouvés « un chouille trop grands »
+  /// (REMPART-54) : 94 points sur son téléphone.
+  static double tailleAvatar(Size ecran, {double largeurMax = double.infinity}) {
+    final place = math.min(ecran.width, largeurMax) - 2 * 120;
+    return math.min((ecran.height * 0.10).clamp(64.0, 96.0), place);
+  }
 
   @override
   ConsumerState<PanneauAgent> createState() => _PanneauAgentState();

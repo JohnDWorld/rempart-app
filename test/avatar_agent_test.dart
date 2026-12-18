@@ -138,6 +138,19 @@ void main() {
       expect(find.byIcon(Icons.psychology_outlined), findsOneWidget);
     });
 
+    test(
+      'taille : à mi-chemin de la pastille (44) et de la 164 (140)',
+      () {
+        // Le téléphone de John, celui de la capture de REMPART-54.
+        expect(PanneauAgent.tailleAvatar(const Size(432, 937)), closeTo(94, 1));
+        // Petit écran : le plancher. Tablette : le plafond.
+        expect(PanneauAgent.tailleAvatar(const Size(360, 640)), 64);
+        expect(PanneauAgent.tailleAvatar(const Size(800, 1400)), 96);
+        // Écran étroit : la place laissée entre les boutons du haut.
+        expect(PanneauAgent.tailleAvatar(const Size(320, 900)), 80);
+      },
+    );
+
     testWidgets('au repos, son nom seul', (t) async {
       await panneau(
         t,

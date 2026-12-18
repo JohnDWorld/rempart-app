@@ -140,6 +140,7 @@ object Maj {
     }
 
     /** Verifie le fichier telecharge, puis invite a installer. */
+    @Synchronized
     fun terminer(context: Context, fichier: File, empreinte: String) {
         if (!fichier.exists()) return
         if (!empreinteValide(fichier, empreinte)) {
@@ -178,6 +179,35 @@ object Maj {
     }
 
     /**
+     * Verifie l'APK de cette version s'il est la sans drapeau. Rend son chemin
+     * s'il est complet, null sinon (et l'efface s'il est abime).
+     *
+     * Le drapeau n'etait pose que par [MajTelecharge], or Android ne reveille
+     * pas une application arretee de force : balayer Rempart des applications
+     * recentes, ce que MIUI traite comme un arret force, et la fin du
+     * telechargement passait inapercue. A la reouverture, l'ecran proposait de
+     * telecharger un APK deja la (vu par John sur la 164). C'est donc
+     * l'application qui verifie, a la premiere question qu'elle pose.
+     *
+     * A n'appeler que hors de tout telechargement en cours, dont le fichier
+     * partiel serait juge abime et efface. Synchronisee : l'ecran interroge
+     * chaque seconde, et hacher 104 Mo prend plus longtemps ; les appels
+     * suivants attendent le premier, puis trouvent le drapeau.
+     */
+    @Synchronized
+    fun verifier(context: Context, versionCode: Int, empreinte: String): String? {
+        apkPret(context, versionCode)?.let { return it }
+        val fichier = File(context.getExternalFilesDir(DOSSIER), "rempart-$versionCode.apk")
+        if (!fichier.exists()) return null
+        if (!empreinteValide(fichier, empreinte)) {
+            fichier.delete()
+            return null
+        }
+        marquerPret(context, versionCode)
+        return fichier.absolutePath
+    }
+
+    /**
      * Efface les APK devenus inutiles : ceux dont la version est deja installee.
      *
      * Rien ne les supprimait, et chacun pese une centaine de mega-octets. Le
@@ -204,13 +234,9 @@ object Maj {
         // Le drapeau vaut pour l'application : la notification peut etre
         // balayee, ou jamais posee (Android 13 sans autorisation), l'APK
         // verifie reste proposable depuis les parametres.
-        val code = Regex("""^rempart-(\d+)\.apk$""")
+        Regex("""^rempart-(\d+)\.apk$""")
             .find(fichier.name)?.groupValues?.get(1)?.toIntOrNull()
-        if (code != null) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean("$CLE_PRET$code", true)
-                .apply()
-        }
+            ?.let { marquerPret(context, it) }
         val uri = FileProvider.getUriForFile(
             context, "${context.packageName}.maj", fichier,
         )
@@ -232,6 +258,17 @@ object Maj {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             ),
         )
+    }
+
+    /**
+     * L'APK de cette version a passe la verification. `commit` et non
+     * `apply` : l'ecriture doit etre faite avant que l'ecran ne repose la
+     * question, et le processus d'un recepteur peut s'arreter juste apres.
+     */
+    private fun marquerPret(context: Context, versionCode: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("$CLE_PRET$versionCode", true)
+            .commit()
     }
 
     private fun notifier(

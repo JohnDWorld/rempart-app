@@ -2228,7 +2228,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           ? (_isSearching
                                 ? _buildAucunResultat(context)
                                 : _buildEmptyState(context))
-                          : ScrollablePositionedList.builder(
+                          // Panneau d'un agent déplié : le fil s'arrête sous
+                          // lui, et le fond se voit derrière l'avatar. Un voile
+                          // plein le cachait, et dessinait une bande sombre où
+                          // le fil transparaissait (REMPART-54). Le découpage
+                          // reste en place replié, à zéro : l'ôter recréerait
+                          // la liste, et perdrait sa position.
+                          : TweenAnimationBuilder<double>(
+                              tween: Tween(
+                                end: _panneauDeplie(room)
+                                    ? _basDuPanneau(hautSecurite)
+                                    : 0,
+                              ),
+                              duration: dureeAnimation(
+                                context,
+                                const Duration(milliseconds: 250),
+                              ),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, haut, liste) => ClipRect(
+                                clipper: _CoupeHaut(haut),
+                                child: liste,
+                              ),
+                              child: ScrollablePositionedList.builder(
                               itemScrollController: _itemScrollController,
                               itemPositionsListener: _itemPositionsListener,
                               // En recherche, les résultats se lisent du haut (les
@@ -2373,6 +2394,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 );
                               },
                             ),
+                            ),
                     ),
 
                     if (!_isSearching) _indicateurActivite(room),
@@ -2428,21 +2450,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// barre, ce que la refonte a précisément retiré ; un dégradé qui s'éteint
   /// juste sous les pastilles suffit à décoller le texte du système.
   Widget _voileHaut(matrix.Room room, double hautSecurite) {
-    final couleurs = Theme.of(context).colorScheme;
-    // Panneau d'un agent déplié : le voile descend jusque sous lui, plein
-    // jusqu'à son bord, sans quoi le fil défilait entre les boutons du haut,
-    // à la place de la pastille, et transparaissait au bas du panneau.
-    final deplie = _panneauDeplie(room);
-    const fondu = 24.0;
-    final hauteur = deplie
-        ? hautSecurite +
-              RempartTokens.espaceS +
-              PanneauAgent.hauteur(_tailleAvatarPanneau(context)) +
-              fondu
-        : hautSecurite + _hauteurPilule;
-    final voile = couleurs.surface.withValues(alpha: deplie ? 0.97 : 0.92);
-    final milieu = deplie ? voile : voile.withValues(alpha: 0.46);
-    final arret = deplie ? 1 - fondu / hauteur : 0.5;
+    // Panneau d'un agent déplié : pas de voile. Le fil s'arrête sous le
+    // panneau (`_CoupeHaut`), et le fond doit se voir derrière l'avatar.
+    final voile = Theme.of(context).colorScheme.surface.withValues(
+      alpha: _panneauDeplie(room) ? 0 : 0.92,
+    );
     return Positioned(
       top: 0,
       left: 0,
@@ -2451,13 +2463,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: AnimatedContainer(
           duration: dureeAnimation(context, const Duration(milliseconds: 250)),
           curve: Curves.easeOutCubic,
-          height: hauteur,
+          height: hautSecurite + _hauteurPilule,
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [voile, milieu, voile.withValues(alpha: 0)],
-              stops: [0, arret, 1],
+              colors: [
+                voile,
+                voile.withValues(alpha: voile.a * 0.5),
+                voile.withValues(alpha: 0),
+              ],
+              stops: const [0, 0.5, 1],
             ),
           ),
         ),
@@ -2734,14 +2750,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _auBasDuFil &&
       MediaQuery.viewInsetsOf(context).bottom == 0;
 
-  /// L'avatar du panneau d'un agent : grand, mais logé entre le bouton retour
-  /// et les deux boutons de droite, autour desquels il est centré (de chaque
-  /// côté : la marge, deux boutons ronds de 48 points et leur écart).
-  static double _tailleAvatarPanneau(BuildContext context) {
-    final ecran = MediaQuery.sizeOf(context);
-    final place = math.min(ecran.width, _largeurMaxFil) - 2 * 120;
-    return math.min((ecran.height * 0.15).clamp(88.0, 140.0), place);
-  }
+  /// L'avatar du panneau d'un agent, centré entre les boutons du haut.
+  static double _tailleAvatarPanneau(BuildContext context) =>
+      PanneauAgent.tailleAvatar(
+        MediaQuery.sizeOf(context),
+        largeurMax: _largeurMaxFil,
+      );
+
+  /// Le bas du panneau d'un agent déplié, bandeau de chiffrement compris : le
+  /// fil s'arrête là.
+  double _basDuPanneau(double hautSecurite) =>
+      hautSecurite +
+      RempartTokens.espaceS +
+      PanneauAgent.hauteur(_tailleAvatarPanneau(context)) +
+      RempartTokens.espaceS +
+      _hauteurBandeau +
+      RempartTokens.espaceS;
 
   static bool _memeJour(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
@@ -3152,6 +3176,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 ///
 /// Sans lui, deux messages à trois semaines d'écart se suivent sans rien qui
 /// marque la coupure : seule l'heure change, et elle ne dit pas quel jour.
+/// Ne laisse voir le fil que sous [haut] : sous le panneau d'un agent.
+class _CoupeHaut extends CustomClipper<Rect> {
+  const _CoupeHaut(this.haut);
+
+  final double haut;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(0, haut, size.width, size.height);
+
+  @override
+  bool shouldReclip(_CoupeHaut ancien) => ancien.haut != haut;
+}
+
 /// Voile posé sur la conversation pendant qu'on y glisse des fichiers.
 class _VoileDepot extends StatelessWidget {
   const _VoileDepot();

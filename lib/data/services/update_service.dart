@@ -189,13 +189,20 @@ class UpdateService {
   /// « Télécharger ». Sans cela, l'installation ne tenait qu'à la
   /// notification : balayée par mégarde, elle laissait 104 Mo sur le téléphone
   /// sans aucun moyen de s'en servir, et le seul recours était de tout
-  /// retélécharger.
+  /// retélécharger. La décision est dans [resoudreApkPret].
   Future<String?> cheminApkPret(VersionDisponible version) async {
     if (!disponible) return null;
     try {
-      return await _canal.invokeMethod<String>('apkPret', {
-        'versionCode': version.versionCode,
-      });
+      return await resoudreApkPret(
+        drapeau: () => _canal.invokeMethod<String>('apkPret', {
+          'versionCode': version.versionCode,
+        }),
+        enCours: () async => await progression() != null,
+        verifier: () => _canal.invokeMethod<String>('verifierApk', {
+          'versionCode': version.versionCode,
+          'sha256': version.sha256,
+        }),
+      );
     } catch (e) {
       debugPrint('[maj] état du téléchargement inconnu : $e');
       return null;
@@ -259,4 +266,25 @@ class UpdateService {
   /// Ouvre le réglage système « installer des applications inconnues ».
   Future<void> ouvrirReglageInstallation() =>
       _canal.invokeMethod<void>('ouvrirReglageInstallation');
+}
+
+/// L'APK attend-il, complet ? Rend son chemin, ou null.
+///
+/// Le drapeau posé à la fin du téléchargement répond d'abord, sans rien
+/// hacher. Sans lui, et hors de tout téléchargement en cours, l'APK est
+/// vérifié sur place : Android ne prévient pas une application arrêtée de
+/// force de la fin d'un téléchargement (Rempart balayé des applications
+/// récentes sous MIUI), et la 164 reproposait alors de télécharger un APK
+/// déjà là (REMPART-55). Jamais pendant un téléchargement : son fichier
+/// partiel serait jugé abîmé, et effacé.
+@visibleForTesting
+Future<String?> resoudreApkPret({
+  required Future<String?> Function() drapeau,
+  required Future<bool> Function() enCours,
+  required Future<String?> Function() verifier,
+}) async {
+  final pret = await drapeau();
+  if (pret != null) return pret;
+  if (await enCours()) return null;
+  return verifier();
 }

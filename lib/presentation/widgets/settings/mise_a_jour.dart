@@ -16,6 +16,10 @@ Future<String> versionInstallee() async {
 
 /// Propose une mise à jour trouvée, puis la télécharge et l'installe.
 ///
+/// Déjà téléchargée et vérifiée, elle est proposée à l'installation : la
+/// boîte disait toujours « Télécharger », et l'on retéléchargeait en
+/// apparence ce qui attendait déjà (REMPART-55).
+///
 /// Rien ne se fait sans accord : cette boîte d'abord, l'écran de confirmation
 /// d'Android ensuite. L'application ne peut pas se remplacer en silence, et
 /// c'est très bien ainsi.
@@ -30,11 +34,15 @@ Future<bool> proposerMiseAJour(
   BuildContext context,
   VersionDisponible version,
 ) async {
+  final pret = await UpdateService.instance.cheminApkPret(version);
+  if (!context.mounted) return false;
   final accepte = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      icon: const Icon(Icons.system_update),
-      title: const Text('Mise à jour disponible'),
+      icon: Icon(pret == null ? Icons.system_update : Icons.install_mobile),
+      title: Text(
+        pret == null ? 'Mise à jour disponible' : 'Mise à jour prête',
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,8 +57,10 @@ Future<bool> proposerMiseAJour(
             const SizedBox(height: 12),
           ],
           Text(
-            '${(version.taille / 1024 / 1024).toStringAsFixed(1)} Mo à '
-            'télécharger.',
+            pret == null
+                ? '${(version.taille / 1024 / 1024).toStringAsFixed(1)} Mo à '
+                    'télécharger.'
+                : 'Téléchargée et vérifiée, prête à installer.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -62,9 +72,9 @@ Future<bool> proposerMiseAJour(
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
-          // « Télécharger » et non « Installer » : c'est ce que fait ce
-          // bouton. L'installation vient après, quand les 104 Mo sont là.
-          child: const Text('Télécharger'),
+          // « Télécharger » tant que l'APK n'est pas là : c'est ce que fait
+          // alors ce bouton, l'installation venant après les 104 Mo.
+          child: Text(pret == null ? 'Télécharger' : 'Installer'),
         ),
       ],
     ),
@@ -103,6 +113,11 @@ Future<bool> proposerMiseAJour(
       await UpdateService.instance.ouvrirReglageInstallation();
     }
     // L'autorisation manquait : la mise à jour reste entière à faire.
+    return false;
+  }
+
+  if (pret != null) {
+    await UpdateService.instance.installer(pret);
     return false;
   }
 

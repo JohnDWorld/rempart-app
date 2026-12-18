@@ -375,6 +375,22 @@ class MainActivity : FlutterActivity() {
                 // Ou en est le telechargement ? Rend null s'il n'y en a pas.
                 "progressionMaj" -> reponse.success(Maj.progression(applicationContext))
 
+                // L'APK est-il la, complet, sans que le drapeau ait ete pose ?
+                // Hacher 104 Mo prend quelques secondes : hors du fil
+                // principal, sous peine de figer l'ecran.
+                "verifierApk" -> {
+                    val version = appel.argument<Int>("versionCode")
+                    if (version == null) {
+                        reponse.error("arguments", "versionCode requis", null)
+                        return@setMethodCallHandler
+                    }
+                    val empreinte = appel.argument<String>("sha256") ?: ""
+                    Thread {
+                        val chemin = Maj.verifier(applicationContext, version, empreinte)
+                        runOnUiThread { reponse.success(chemin) }
+                    }.start()
+                }
+
                 "purger" -> {
                     val version = appel.argument<Int>("versionInstallee")
                     if (version == null) {
