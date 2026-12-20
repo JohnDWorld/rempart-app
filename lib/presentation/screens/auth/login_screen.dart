@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/supabase_constants.dart';
 import '../../../core/plateforme.dart';
+import '../../../core/remplissage_externe.dart';
 import '../../../services/auth_service.dart';
 import '../../widgets/common/loading_button.dart';
 
@@ -28,14 +29,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscurePassword = true;
   String? _errorMessage;
 
+  /// Sur le web, ce que Proton Pass ou Bitwarden écrivent dans les champs
+  /// (voir `remplissage_externe_web.dart`).
+  late final void Function() _arreterRemplissageExterne;
+
   @override
   void initState() {
     super.initState();
     _preRemplirEmail();
+    _arreterRemplissageExterne = ecouterRemplissageExterne(
+      surIdentifiant: (valeur) => _remplir(_emailController, valeur),
+      surMotDePasse: (valeur) => _remplir(_passwordController, valeur),
+    );
   }
 
   @override
   void dispose() {
+    _arreterRemplissageExterne();
     _emailController.dispose();
     _passwordController.dispose();
     _passwordFocus.dispose();
@@ -55,6 +65,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     _emailController.text = email;
     _passwordFocus.requestFocus();
+  }
+
+  void _remplir(TextEditingController controleur, String valeur) {
+    if (controleur.text != valeur) controleur.text = valeur;
   }
 
   Future<void> _handleLogin() async {

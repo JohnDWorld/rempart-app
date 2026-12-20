@@ -40,6 +40,24 @@
     @font-face { font-family: "Inter"; font-weight: 600; src: url("assets/assets/fonts/Inter-SemiBold.ttf"); }
     @font-face { font-family: "Inter"; font-weight: 700; src: url("assets/assets/fonts/Inter-Bold.ttf"); }
   </style>
+  <!-- Gestionnaires de mots de passe en extension (Proton Pass, Bitwarden) :
+       ils ne remplissent qu'un champ visible, et Proton exige 30 x 15 pixels.
+       Or Flutter (3.50) réduit à 0 x 0 les champs du formulaire qui n'ont pas
+       le focus, et met hors de l'écran celui qu'on quitte, ce que fait le
+       menu de l'extension en prenant le focus : rien n'était rempli. Ces
+       champs gardent donc une taille et leur place, invisibles et sans clic.
+       La valeur écrite rejoint l'application par `remplissage_externe_web.dart`.
+       À retirer quand le correctif amont sera publié (flutter/flutter#174773,
+       PR #190126). -->
+  <style>
+    form[id^="flt-af-"] input:not([type="submit"]) {
+      min-width: 32px !important;
+      min-height: 16px !important;
+      top: 0 !important;
+      left: 0 !important;
+    }
+    form[id^="flt-af-"] input:not([type="submit"]):not(:focus) { pointer-events: none !important; }
+  </style>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>
