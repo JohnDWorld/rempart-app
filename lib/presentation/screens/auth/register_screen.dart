@@ -576,8 +576,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       const SizedBox(height: 16),
 
                       // Lien connexion
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      // Un Wrap et non une Row : à 320 points, ou texte agrandi, la ligne passe
+                      // à la ligne au lieu de déborder (REMPART-53).
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             'Déjà un compte ?',

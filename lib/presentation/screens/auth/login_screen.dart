@@ -336,8 +336,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 16),
 
                           // Lien inscription
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          // Un Wrap et non une Row : à 320 points, ou texte agrandi, la ligne passe
+                          // à la ligne au lieu de déborder (REMPART-53).
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 'Pas encore de compte ?',

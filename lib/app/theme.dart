@@ -368,6 +368,11 @@ abstract class RempartTheme {
         fillColor: enfoncee,
         hintStyle: typo.bodyLarge?.copyWith(color: texteSecondaire),
         labelStyle: typo.bodyMedium?.copyWith(color: texteSecondaire),
+        // Une ligne par défaut, coupée par des points de suspension : à 320
+        // points, la règle du mot de passe de l'inscription devenait « Au
+        // moins 10 caractères, avec un chiff... » (REMPART-53).
+        helperMaxLines: 3,
+        errorMaxLines: 3,
         border: _bordure(Colors.transparent),
         enabledBorder: _bordure(Colors.transparent),
         focusedBorder: _bordure(accent, epaisseur: 1.6),

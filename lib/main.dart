@@ -31,6 +31,39 @@ import 'data/services/statut_presence.dart';
 /// remettre une notification poussée.
 const _argArrierePlan = '--unifiedpush-bg';
 
+/// Le tout début du démarrage, selon qui lance le processus. Rend faux pour un
+/// réveil d'UnifiedPush, qui s'arrête là, et vrai pour l'application.
+///
+/// Réveil pour une notification poussée : l'app n'a pas d'interface et le
+/// travail doit rester minimal. On n'initialise donc ni Supabase ni Matrix
+/// (coûteux, et la base locale peut être tenue par un autre isolate) : la
+/// charge utile suffit à afficher l'avis, le contenu sera montré à
+/// l'ouverture de l'app.
+@visibleForTesting
+Future<bool> amorcer(
+  List<String> args, {
+  Future<void> Function() reveil = _reveilArrierePlan,
+}) async {
+  if (args.contains(_argArrierePlan)) {
+    await reveil();
+    return false;
+  }
+  // Annonce que l'application vit dans ce processus : l'isolate d'arrière-plan
+  // s'en sert pour ne pas ouvrir un second client Matrix sur une base déjà
+  // tenue. À poser avant tout service, et jamais pour le réveil ci-dessus, qui
+  // n'est justement pas l'application. L'annonce le précédait : le réveil se
+  // répondait à lui-même que l'application vivait, sans personne pour traiter
+  // le message, et chaque notification poussée par UnifiedPush tombait sur
+  // l'avis neutre (REMPART-59).
+  PresenceIsolate.annoncer();
+  return true;
+}
+
+Future<void> _reveilArrierePlan() async {
+  await NotificationService.instance.init(demanderAutorisation: false);
+  await PushService.instance.init();
+}
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -49,22 +82,7 @@ Future<void> _demarrer(List<String> args) async {
   await initializeDateFormatting('fr_FR');
   Intl.defaultLocale = 'fr_FR';
 
-  // Réveil pour une notification poussée : l'app n'a pas d'interface et le
-  // travail doit rester minimal. On n'initialise donc ni Supabase ni Matrix
-  // (coûteux, et la base locale peut être tenue par un autre isolate) : la
-  // charge utile suffit à afficher l'avis, le contenu sera montré à
-  // l'ouverture de l'app.
-  // Annonce que l'application vit dans ce processus : l'isolate d'arrière-plan
-  // s'en sert pour ne pas ouvrir un second client Matrix sur une base déjà
-  // tenue. À poser avant tout service, et jamais dans la branche d'arrière-plan
-  // ci-dessous, qui n'est justement pas l'application.
-  PresenceIsolate.annoncer();
-
-  if (args.contains(_argArrierePlan)) {
-    await NotificationService.instance.init(demanderAutorisation: false);
-    await PushService.instance.init();
-    return;
-  }
+  if (!await amorcer(args)) return;
 
   // La galerie de photos d'Android, et non l'explorateur de fichiers : par
   // défaut, `image_picker` demande au système un contenu quelconque, que

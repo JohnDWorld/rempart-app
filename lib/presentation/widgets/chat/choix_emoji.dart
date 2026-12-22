@@ -1,5 +1,6 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 
 import '../../../core/utils/nom_utilisateur.dart';
 import '../adaptive/adaptive.dart';
@@ -84,45 +85,94 @@ class ChoixEmoji extends StatelessWidget {
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: EmojiPicker(
-            // Quelques emojis du jeu portent une espace à la fin.
-            onEmojiSelected: (_, emoji) => onChoisi(emoji.emoji.trim()),
-            config: Config(
-              height: 320,
-              locale: const Locale('fr'),
-              emojiSet: jeuEmojis,
-              emojiViewConfig: EmojiViewConfig(
-                columns: 8,
-                backgroundColor: fond,
-                noRecents: Text(
-                  'Aucun emoji récent',
-                  style: TextStyle(color: couleurs.onSurfaceVariant),
+          child: _PontMaterialUi(
+            child: EmojiPicker(
+              // Quelques emojis du jeu portent une espace à la fin.
+              onEmojiSelected: (_, emoji) => onChoisi(emoji.emoji.trim()),
+              config: Config(
+                height: 320,
+                locale: const Locale('fr'),
+                emojiSet: jeuEmojis,
+                emojiViewConfig: EmojiViewConfig(
+                  columns: 8,
+                  backgroundColor: fond,
+                  noRecents: Text(
+                    'Aucun emoji récent',
+                    style: TextStyle(color: couleurs.onSurfaceVariant),
+                  ),
                 ),
-              ),
-              categoryViewConfig: CategoryViewConfig(
-                backgroundColor: fond,
-                indicatorColor: couleurs.primary,
-                iconColor: couleurs.onSurfaceVariant,
-                iconColorSelected: couleurs.primary,
-                dividerColor: couleurs.outlineVariant,
-              ),
-              bottomActionBarConfig: BottomActionBarConfig(
-                showBackspaceButton: false,
-                backgroundColor: fond,
-                buttonColor: couleurs.secondaryContainer,
-                buttonIconColor: couleurs.onSecondaryContainer,
-              ),
-              searchViewConfig: SearchViewConfig(
-                backgroundColor: fond,
-                buttonIconColor: couleurs.onSurfaceVariant,
-                hintText: 'Rechercher un emoji',
-              ),
-              skinToneConfig: SkinToneConfig(
-                dialogBackgroundColor: couleurs.surfaceContainerHigh,
-                indicatorColor: couleurs.onSurfaceVariant,
+                categoryViewConfig: CategoryViewConfig(
+                  backgroundColor: fond,
+                  indicatorColor: couleurs.primary,
+                  iconColor: couleurs.onSurfaceVariant,
+                  iconColorSelected: couleurs.primary,
+                  dividerColor: couleurs.outlineVariant,
+                ),
+                bottomActionBarConfig: BottomActionBarConfig(
+                  showBackspaceButton: false,
+                  backgroundColor: fond,
+                  buttonColor: couleurs.secondaryContainer,
+                  buttonIconColor: couleurs.onSecondaryContainer,
+                ),
+                searchViewConfig: SearchViewConfig(
+                  backgroundColor: fond,
+                  buttonIconColor: couleurs.onSurfaceVariant,
+                  hintText: 'Rechercher un emoji',
+                ),
+                skinToneConfig: SkinToneConfig(
+                  dialogBackgroundColor: couleurs.surfaceContainerHigh,
+                  indicatorColor: couleurs.onSurfaceVariant,
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Depuis sa version 5, le sélecteur dessine ses onglets, sa recherche et ses
+/// boutons avec `material_ui`, une bibliothèque distincte de `flutter/material` :
+/// ses widgets cherchent SES localisations et SON thème, que l'application
+/// (`MaterialApp` et `CupertinoApp` de Flutter) ne fournit pas. Sans ce pont,
+/// les onglets levaient « No MaterialLocalizations found » (bloc rouge à la
+/// place du sélecteur), la recherche « No Material widget found » (son champ
+/// compte sur un `Material` ancêtre, qui doit être le sien), et le curseur
+/// prenait le thème clair par défaut, même en sombre. À retirer avec la
+/// migration de l'application vers `material_ui`.
+class _PontMaterialUi extends StatelessWidget {
+  const _PontMaterialUi({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    return Localizations.override(
+      context: context,
+      delegates: const [mui.GlobalMaterialLocalizations.delegate],
+      child: mui.Theme(
+        data: mui.ThemeData(
+          fontFamily: theme.textTheme.bodyLarge?.fontFamily,
+          colorScheme: mui.ColorScheme(
+            brightness: c.brightness,
+            primary: c.primary,
+            onPrimary: c.onPrimary,
+            secondary: c.secondary,
+            onSecondary: c.onSecondary,
+            error: c.error,
+            onError: c.onError,
+            surface: c.surface,
+            onSurface: c.onSurface,
+            onSurfaceVariant: c.onSurfaceVariant,
+            outlineVariant: c.outlineVariant,
+          ),
+        ),
+        child: mui.Material(
+          type: mui.MaterialType.transparency,
+          child: child,
         ),
       ),
     );

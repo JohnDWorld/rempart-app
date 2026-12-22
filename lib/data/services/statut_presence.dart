@@ -53,7 +53,21 @@ bool get auPremierPlan => switch (WidgetsBinding.instance.lifecycleState) {
 class StatutPresence {
   StatutPresence._();
 
+  @visibleForTesting
+  factory StatutPresence.pourEssai() => StatutPresence._();
+
   static final instance = StatutPresence._();
+
+  /// Le temps de laisser passer une rafale de changements d'état : quitter
+  /// Rempart en traverse trois (`inactive`, `hidden`, `paused`), et en
+  /// revenir autant, sans compter le volet des notifications tiré.
+  static const regroupement = Duration(seconds: 2);
+
+  /// Synapse n'accepte qu'une présence toutes les 10 secondes par compte
+  /// (`rc_presence`, une rafale de 1), et répond 429 au-delà. Du 14 au 21
+  /// décembre 2026, 425 des 782 envois du téléphone de John ont été refusés
+  /// (REMPART-59).
+  static const intervalle = Duration(seconds: 10);
 
   final choix = ValueNotifier(StatutChoisi.automatique);
   matrix.Client? _client;
@@ -66,6 +80,14 @@ class StatutPresence {
   /// serveur (429, relevé le 2026-11-24). Sur téléphone, même chose à chaque
   /// volet des notifications tiré.
   matrix.PresenceType? _envoyee;
+
+  /// Laisse passer la rafale avant d'envoyer.
+  Timer? _minuterie;
+
+  /// Pas d'envoi tant qu'elle court : 10 s après le précédent, ou le délai
+  /// annoncé par un refus du serveur. [_enAttente] dit qu'un envoi l'attend.
+  Timer? _verrou;
+  bool _enAttente = false;
 
   /// Relit le choix enregistré. Appelé au démarrage, avant la première
   /// synchronisation.
@@ -88,6 +110,14 @@ class StatutPresence {
     _envoyee = null;
     _ecoute ??= AppLifecycleListener(onStateChange: (_) => _appliquer());
     _appliquer();
+  }
+
+  @visibleForTesting
+  void arreter() {
+    _ecoute?.dispose();
+    _ecoute = null;
+    _minuterie?.cancel();
+    _verrou?.cancel();
   }
 
   /// Le statut suit le compte : choisi « Invisible » sur le téléphone, il
@@ -114,19 +144,59 @@ class StatutPresence {
   void _appliquer() {
     final client = _client;
     if (client == null || !client.isLogged()) return;
-    final presence = presenceAnnoncee(choix.value, premierPlan: auPremierPlan);
     // `syncPresence` accompagne chaque synchronisation : sans lui, le SDK
     // n'annonce rien, et le serveur prend toute synchronisation pour une
-    // présence en ligne. `setPresence` l'applique sans attendre la suivante.
-    client.syncPresence = presence;
+    // présence en ligne. Il suit sans attendre ; c'est l'envoi qui attend.
+    client.syncPresence = _presence();
+    _planifier();
+  }
+
+  matrix.PresenceType _presence() =>
+      presenceAnnoncee(choix.value, premierPlan: auPremierPlan);
+
+  /// Un seul envoi pour une rafale, jamais pendant [_verrou] : la présence
+  /// envoyée est celle du moment, relue à l'échéance.
+  void _planifier() {
+    _minuterie?.cancel();
+    _minuterie = Timer(regroupement, () {
+      if (_verrou != null) {
+        _enAttente = true;
+      } else {
+        unawaited(_envoyer());
+      }
+    });
+  }
+
+  void _verrouiller(Duration duree) {
+    _verrou?.cancel();
+    _verrou = Timer(duree, () {
+      _verrou = null;
+      if (!_enAttente) return;
+      _enAttente = false;
+      unawaited(_envoyer());
+    });
+  }
+
+  Future<void> _envoyer() async {
+    final client = _client;
+    if (client == null || !client.isLogged()) return;
+    final presence = _presence();
+    // Revenu à la présence déjà envoyée : rien à dire au serveur.
     if (presence == _envoyee) return;
     _envoyee = presence;
-    unawaited(
-      client.setPresence(client.userID!, presence).catchError((Object e) {
-        // Le prochain changement d'état la renverra.
-        _envoyee = null;
-        debugPrint('StatutPresence : présence non envoyée ($e)');
-      }),
-    );
+    _verrouiller(intervalle);
+    try {
+      await client.setPresence(client.userID!, presence);
+    } catch (e) {
+      if (_envoyee == presence) _envoyee = null;
+      final attente = e is matrix.MatrixException ? e.retryAfterMs : null;
+      if (attente != null) {
+        // Refusée : renvoyée après le délai que le serveur annonce.
+        _verrouiller(Duration(milliseconds: attente));
+        _enAttente = true;
+      }
+      // Sinon (réseau), le prochain changement d'état la renverra.
+      debugPrint('StatutPresence : présence non envoyée ($e)');
+    }
   }
 }

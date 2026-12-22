@@ -1,7 +1,7 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+167
+version: 1.0.0+168
 environment:
   sdk: ^3.14.0
   flutter: '>=3.50.0'
@@ -54,7 +54,7 @@ dependencies:
   # UTILITAIRES
   # ===========================================
   intl: any
-  matrix: ^20.0.0
+  matrix: ^21.0.0
   vodozemac: ^0.10.0 # crypto E2E (types + init)
   flutter_vodozemac: ^0.10.0 # build/chargement de la lib native vodozemac
   package_info_plus: ^10.2.2 # version installee, comparee au manifeste de maj
@@ -114,7 +114,10 @@ dependencies:
   audioplayers: ^6.8.1
   flutter_image_compress: ^2.5.1
   flutter_tts: ^4.2.5
-  emoji_picker_flutter: ^4.5.4
+  emoji_picker_flutter: ^5.0.1
+  # Le selecteur d'emojis 5 dessine avec material_ui : ChoixEmoji lui fournit
+  # ses localisations et son theme (_PontMaterialUi).
+  material_ui: ^1.14.0
 
   # ===========================================
   # BIOMETRIE (ajouter plus tard)

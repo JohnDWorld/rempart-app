@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 import 'package:rempart_app/app/theme.dart';
 import 'package:rempart_app/data/providers/emoji_jaime.dart';
 import 'package:rempart_app/presentation/widgets/chat/choix_emoji.dart';
@@ -66,5 +67,36 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('😂'));
     expect(choisi, '😂');
+  });
+
+  // Le sélecteur 5 dessine avec material_ui, qui ne lit ni les localisations
+  // ni le thème de flutter/material : sans le pont, ses onglets levaient et sa
+  // recherche prenait le thème clair en sombre (REMPART-61).
+  testWidgets('le sélecteur et sa recherche suivent le thème sombre de Rempart', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await t.pumpWidget(
+      MaterialApp(
+        theme: RempartTheme.dark,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ChoixEmoji(onChoisi: (_) {}),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    final dedans = t.element(find.byType(mui.TabBar));
+    final theme = mui.Theme.of(dedans);
+    expect(theme.brightness, Brightness.dark);
+    expect(theme.colorScheme.primary, RempartTheme.dark.colorScheme.primary);
+    expect(mui.MaterialLocalizations.of(dedans), isNotNull);
+
+    await t.tap(find.byIcon(Icons.search));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(EditableText), 'coeur');
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
   });
 }
