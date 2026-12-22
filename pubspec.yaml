@@ -1,7 +1,7 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+172
+version: 1.0.0+173
 environment:
   sdk: ^3.14.0
   flutter: '>=3.50.0'
@@ -30,21 +30,21 @@ dependencies:
   # ===========================================
   # NAVIGATION
   # ===========================================
-  go_router: ^18.2.0
+  go_router: ^18.2.1
 
   # ===========================================
   # STOCKAGE LOCAL
   # ===========================================
   flutter_secure_storage: ^11.2.0
   shared_preferences: ^2.2.2
-  sqflite: ^2.3.0
-  path_provider: ^2.1.1
+  sqflite: ^2.4.8
+  path_provider: ^2.1.7
 
   # ===========================================
   # UI/UX
   # ===========================================
   cupertino_icons: ^2.0.0
-  flutter_svg: ^2.0.9
+  flutter_svg: ^2.6.0
   # Scroll par index : sauter à un message précis depuis la recherche
   # (ListView.builder ne sait pas viser un index, les bulles ayant des hauteurs
   # variables).
@@ -81,10 +81,10 @@ dependencies:
   # l'implementation Android elle-meme : voir `main.dart`.
   image_picker_android: ^0.8.13
   image_picker_platform_interface: ^2.11.1
-  file_picker: ^13.6.1 # documents et fichiers quelconques
+  file_picker: ^13.6.3 # documents et fichiers quelconques
   # Enregistrement dans la galerie du telephone : sans lui, une photo recue ne
   # peut que se partager, jamais se garder.
-  gal: ^3.0.1
+  gal: ^3.0.2
   # Lecture des videos dans la conversation. `web` sert a la version
   # navigateur, ou la video dechiffree passe par un lien en memoire (Blob).
   video_player: ^2.14.0
@@ -95,15 +95,15 @@ dependencies:
   # ===========================================
   # NOTIFICATIONS
   # ===========================================
-  flutter_local_notifications: ^23.0.4
+  flutter_local_notifications: ^23.2.0
   # UnifiedPush : push souverain sans Google FCM. Le telephone recoit via un
   # distributeur (ntfy) relie au serveur Rempart.
   unifiedpush: ^6.2.0
   flutter_foreground_task: ^11.0.3
-  sentry_flutter: ^10.7.0 # rapports de plantage vers GlitchTip (auto-heberge)
+  sentry_flutter: ^10.9.0 # rapports de plantage vers GlitchTip (auto-heberge)
 
-  firebase_core: ^5.2.0
-  firebase_messaging: ^17.1.0
+  firebase_core: ^5.3.0
+  firebase_messaging: ^17.2.0
   # Dessin du code dans widgets/common/code_qr.dart
   qr: ^4.0.1
   mobile_scanner: ^7.4.0
@@ -130,12 +130,14 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
 
-  # App icon generation
-  flutter_launcher_icons: ^0.14.3
-
 # ===========================================
 # CONFIGURATION LAUNCHER ICONS
 # ===========================================
+# Le generateur ne figure plus dans dev_dependencies : sa derniere version
+# (0.14.4) exige cli_util ^0.4.1 et bloquait flutter_svg a 2.5.1 dans
+# l'application (REMPART-62). Il tourne a part, avec sa propre resolution :
+#   dart pub global activate flutter_launcher_icons
+#   dart pub global run flutter_launcher_icons   (depuis rempart_app/)
 flutter_launcher_icons:
   android: true
   ios: true
