@@ -67,9 +67,14 @@ class _EnregistrementPhotosTileState extends State<EnregistrementPhotosTile> {
     final onChanged = _enCours ? null : _basculer;
     if (widget.cupertino) {
       return CupertinoListTile.notched(
+        // La ligne iOS n'a aucune marge verticale par défaut, faite pour un
+        // titre seul : sur plusieurs lignes, le texte touchait les bords.
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         leading: const Icon(CupertinoIcons.photo_on_rectangle),
         title: const Text(_titre),
-        subtitle: const Text(_description, maxLines: 3),
+        // En entier : coupé à trois lignes, il s'arrêtait avant de dire qui
+        // accède aux photos, ce qu'on accepte justement en activant.
+        subtitle: const Text(_description, maxLines: 10),
         trailing: CupertinoSwitch(value: _actif, onChanged: onChanged),
       );
     }

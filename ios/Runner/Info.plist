@@ -15,7 +15,11 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Pour transcrire en texte un message vocal, quand vous le demandez. Malgré la mention générale d'Apple, Rempart n'utilise que la reconnaissance faite sur l'iPhone : le son de vos vocaux n'est envoyé nulle part.</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>fr</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>fr</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Rempart App</string>
 	<key>CFBundleExecutable</key>

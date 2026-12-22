@@ -202,11 +202,19 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 CupertinoListTile.notched(
+                  // Même règle que « Enregistrer les photos reçues » : la
+                  // ligne iOS n'a aucune marge verticale par défaut, et
+                  // coupe son sous-titre à une ligne.
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   leading: const Icon(CupertinoIcons.eye_slash),
                   title: const Text('Contenu des messages'),
                   subtitle: const Text(
                     'Afficher le texte dans les notifications. Désactivé, '
                     'elles se réduisent à « Nouveau message ».',
+                    maxLines: 10,
                   ),
                   trailing: CupertinoSwitch(
                     value: ref.watch(contenuNotificationsProvider),
