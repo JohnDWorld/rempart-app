@@ -723,6 +723,48 @@ final enregistrentProvider =
   return sortie.stream;
 });
 
+/// Ce que disent faire les agents d'une room (`fr.rempart.activite`), par
+/// expéditeur. Comme [enregistrentProvider] : écouté conversation ouverte, et
+/// chaque agent s'éteint seul faute de nouvelles.
+final activiteAgentsProvider = StreamProvider.autoDispose
+    .family<Map<String, ActiviteAgent>, String>((ref, roomId) {
+  final client = ref.watch(matrixClientProvider);
+  if (client == null) return Stream.value(const <String, ActiviteAgent>{});
+
+  final suivi = ActivitesDuSalon();
+  final fins = <String, Timer>{};
+  final sortie = StreamController<Map<String, ActiviteAgent>>();
+  void publier() => sortie.add(suivi.vivantes);
+
+  final abonnement = client.onToDeviceEvent.stream.listen((e) {
+    final activite = lireSignalActivite(
+      e,
+      roomId: roomId,
+      moi: client.userID,
+      maintenant: DateTime.now(),
+    );
+    if (activite == null || !suivi.recevoir(e.sender, activite)) return;
+    fins.remove(e.sender)?.cancel();
+    if (suivi.vivantes.containsKey(e.sender)) {
+      fins[e.sender] = Timer(vieSignalActivite, () {
+        fins.remove(e.sender);
+        if (suivi.eteindre(e.sender)) publier();
+      });
+    }
+    publier();
+  });
+  ref.onDispose(() {
+    abonnement.cancel();
+    for (final fin in fins.values) {
+      fin.cancel();
+    }
+    sortie.close();
+  });
+
+  publier();
+  return sortie.stream;
+});
+
 /// Ce contact est-il en ligne, en suivant les changements et non un instantané.
 ///
 /// La présence n'arrive pas à l'ouverture de l'écran : elle vient du sync,

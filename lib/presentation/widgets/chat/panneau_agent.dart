@@ -14,10 +14,11 @@ import '../common/avatar_anime.dart';
 /// dans une pastille qui le chevauche, et dessous, ce qu'il fait (« Réfléchit… »,
 /// « Travaille… »).
 ///
-/// L'agent ne dit pas encore ce qu'il fait : la boucle se déduit de mon
-/// message, de sa saisie et de sa réponse (`boucleAvatar`). Un libellé venu de
-/// lui (« Recherche crêperie », ATELIER-35) prendra la place de la ligne
-/// d'état, d'où la pastille qui s'élargit et un texte coupé s'il est trop long.
+/// Ce que l'agent dit faire (`fr.rempart.activite`, ATELIER-35) choisit la
+/// boucle, et son libellé (« 🔎 Cherche sur le web ») prend la place de la
+/// ligne d'état, d'où la pastille qui s'élargit et un texte coupé s'il est trop
+/// long. Sans signal vivant, la boucle se déduit de mon message, de sa saisie
+/// et de sa réponse (`boucleAvatar`).
 class PanneauAgent extends ConsumerStatefulWidget {
   const PanneauAgent({
     required this.room,
@@ -77,14 +78,19 @@ class _PanneauAgentState extends ConsumerState<PanneauAgent> with SuiviBoucle {
   @override
   Widget build(BuildContext context) {
     final boucle = boucleDuMoment();
+    final libelle = activiteSuivie()?.libelle ?? '';
     final theme = Theme.of(context);
     final couleurs = theme.colorScheme;
     final taille = widget.taille;
-    final etat = switch (boucle) {
-      BoucleAvatar.reflechit => (Icons.psychology_outlined, 'Réfléchit…'),
-      BoucleAvatar.travaille => (Icons.handyman_outlined, 'Travaille…'),
-      _ => null,
-    };
+    // Le libellé de l'agent se suffit (il porte souvent son emoji, « 🔎
+    // Cherche sur le web ») : l'icône ne double que l'état seul.
+    final etat = libelle.isNotEmpty && boucle != BoucleAvatar.repos
+        ? (null, libelle)
+        : switch (boucle) {
+            BoucleAvatar.reflechit => (Icons.psychology_outlined, 'Réfléchit…'),
+            BoucleAvatar.travaille => (Icons.handyman_outlined, 'Travaille…'),
+            _ => null,
+          };
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -145,8 +151,10 @@ class _PanneauAgentState extends ConsumerState<PanneauAgent> with SuiviBoucle {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(etat.$1, size: 15, color: couleurs.primary),
-                              const SizedBox(width: 4),
+                              if (etat.$1 case final icone?) ...[
+                                Icon(icone, size: 15, color: couleurs.primary),
+                                const SizedBox(width: 4),
+                              ],
                               Flexible(
                                 child: Text(
                                   etat.$2,

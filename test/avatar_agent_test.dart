@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
+import 'package:rempart_app/core/utils/activite.dart';
+import 'package:rempart_app/core/utils/avatar_anime.dart';
 import 'package:rempart_app/data/providers/providers.dart';
 import 'package:rempart_app/data/services/client_rempart.dart';
 import 'package:rempart_app/presentation/widgets/chat/message_bubble.dart';
@@ -92,11 +94,18 @@ void main() {
   });
 
   group('PanneauAgent', () {
-    /// Le panneau de l'agent, quand [dernier] vient d'arriver.
-    Future<void> panneau(WidgetTester t, Event dernier) async {
+    /// Le panneau de l'agent, quand [dernier] vient d'arriver, et ce que
+    /// l'agent dit faire ([activite]).
+    Future<void> panneau(
+      WidgetTester t,
+      Event dernier, {
+      ActiviteAgent? activite,
+    }) async {
       final room = salon(contact: _agent)
         // ignore: invalid_use_of_internal_member
         ..lastEvent = dernier;
+      // Un nouveau ProviderScope, pas l'ancien aux surcharges figées.
+      await t.pumpWidget(const SizedBox.shrink());
       await t.pumpWidget(
         ProviderScope(
           overrides: [
@@ -104,6 +113,9 @@ void main() {
             // Sans images : seul ce que dit le panneau est en jeu ici.
             kitAvatarProvider.overrideWith((ref, mxid) async => null),
             kitAvatarOriginalProvider.overrideWith((ref, mxid) async => null),
+            activiteAgentsProvider.overrideWith(
+              (ref, roomId) => Stream.value({_agent: ?activite}),
+            ),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -150,6 +162,57 @@ void main() {
         expect(PanneauAgent.tailleAvatar(const Size(320, 900)), 80);
       },
     );
+
+    testWidgets("ce que l'agent dit faire remplace « Réfléchit… »", (t) async {
+      // Son dernier message date : sans signal, il serait au repos.
+      final ancien = message(
+        _agent,
+        DateTime.now().subtract(const Duration(seconds: 10)),
+      );
+      await panneau(
+        t,
+        ancien,
+        activite: (
+          etat: BoucleAvatar.travaille,
+          libelle: '🔎 Cherche sur le web',
+          ts: DateTime.now(),
+        ),
+      );
+      expect(find.text('🔎 Cherche sur le web'), findsOneWidget);
+      // Son emoji suffit : pas d'icône d'état à côté.
+      expect(find.byType(Icon), findsNothing);
+
+      // Sans libellé, son état.
+      await panneau(
+        t,
+        ancien,
+        activite: (
+          etat: BoucleAvatar.reflechit,
+          libelle: '',
+          ts: DateTime.now(),
+        ),
+      );
+      expect(find.text('Réfléchit…'), findsOneWidget);
+      expect(find.byIcon(Icons.psychology_outlined), findsOneWidget);
+
+      // « parle » ne dit quelque chose que s'il a un libellé.
+      await panneau(
+        t,
+        ancien,
+        activite: (etat: BoucleAvatar.parle, libelle: '', ts: DateTime.now()),
+      );
+      expect(find.byType(Icon), findsNothing);
+      await panneau(
+        t,
+        ancien,
+        activite: (
+          etat: BoucleAvatar.parle,
+          libelle: 'Rédige la réponse',
+          ts: DateTime.now(),
+        ),
+      );
+      expect(find.text('Rédige la réponse'), findsOneWidget);
+    });
 
     testWidgets('au repos, son nom seul', (t) async {
       await panneau(

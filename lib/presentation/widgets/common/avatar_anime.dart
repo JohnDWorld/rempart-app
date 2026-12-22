@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart' as matrix;
 
 import '../../../app/theme.dart';
 import '../../../core/mouvement.dart';
+import '../../../core/utils/activite.dart';
 import '../../../core/utils/avatar_anime.dart';
 import '../../../data/providers/providers.dart';
 
@@ -279,8 +280,13 @@ mixin SuiviBoucle<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         if (mounted) setState(() {});
       });
     }
-    return r.boucle;
+    // Ce que l'agent dit faire passe avant ce qu'on en devine.
+    return activiteSuivie()?.etat ?? r.boucle;
   }
+
+  /// Ce que l'agent dit faire en ce moment (`fr.rempart.activite`), ou `null`.
+  ActiviteAgent? activiteSuivie() =>
+      ref.watch(activiteAgentsProvider(salonSuivi.id)).value?[compteSuivi];
 }
 
 class _Rond extends StatelessWidget {

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:rempart_app/core/utils/activite.dart';
+import 'package:rempart_app/core/utils/avatar_anime.dart';
 import 'package:rempart_app/presentation/widgets/chat/indicateur_activite.dart';
 
 void main() {
@@ -115,6 +116,82 @@ void main() {
       // Une animation qui tourne encore ferait échouer l'attente.
       await t.pumpAndSettle();
       expect(t.hasRunningAnimations, isFalse);
+    });
+  });
+
+  group("signal « ce que fait l'agent »", () {
+    ToDeviceEvent activite({
+      String sender = '@kvasir:serveur',
+      String type = typeSignalActivite,
+      Map<String, Object?> contenu = const {},
+      Duration age = Duration.zero,
+    }) =>
+        ToDeviceEvent(
+          sender: UserId(sender),
+          type: type,
+          content: {
+            'room_id': salon,
+            'etat': 'travaille',
+            'libelle': '  🔎 Cherche sur le web ',
+            'ts': maintenant.subtract(age).millisecondsSinceEpoch,
+            ...contenu,
+          },
+        );
+
+    ActiviteAgent? lire(ToDeviceEvent e) => lireSignalActivite(
+          e,
+          roomId: salon,
+          moi: '@moi:serveur',
+          maintenant: maintenant,
+        );
+
+    test('le contenu du greffon du village se lit', () {
+      final a = lire(activite())!;
+      expect(a.etat, BoucleAvatar.travaille);
+      expect(a.libelle, '🔎 Cherche sur le web');
+      expect(a.ts, maintenant);
+      expect(lire(activite(contenu: {'libelle': null}))!.libelle, '');
+      expect(lire(activite(contenu: {'libelle': 3}))!.libelle, '');
+    });
+
+    test('ce qui ne compte pas est écarté', () {
+      expect(lire(activite(type: typeSignalEnregistrement)), isNull);
+      expect(lire(activite(sender: '@moi:serveur')), isNull);
+      expect(lire(activite(contenu: {'room_id': '!autre:serveur'})), isNull);
+      expect(lire(activite(contenu: {'etat': 'dort'})), isNull);
+      expect(lire(activite(contenu: {'ts': '12'})), isNull);
+      expect(lire(activite(age: const Duration(seconds: 31))), isNull);
+      expect(lire(activite(age: const Duration(seconds: 29))), isNotNull);
+    });
+
+    test("le plus récent l'emporte, « repos » éteint", () {
+      ActiviteAgent a(BoucleAvatar etat, int secondes) =>
+          (etat: etat, libelle: '', ts: maintenant.add(Duration(seconds: secondes)));
+      final suivi = ActivitesDuSalon();
+      expect(suivi.recevoir('@k', a(BoucleAvatar.reflechit, 0)), isTrue);
+      expect(suivi.recevoir('@k', a(BoucleAvatar.travaille, 15)), isTrue);
+      // Rejoué plus vieux, ou le même : rien ne change.
+      expect(suivi.recevoir('@k', a(BoucleAvatar.reflechit, 5)), isFalse);
+      expect(suivi.recevoir('@k', a(BoucleAvatar.reflechit, 15)), isFalse);
+      expect(suivi.vivantes['@k']!.etat, BoucleAvatar.travaille);
+      expect(suivi.recevoir('@k', a(BoucleAvatar.repos, 30)), isTrue);
+      expect(suivi.vivantes, isEmpty);
+      // Un « travaille » rejoué d'avant le repos ne ranime pas l'agent.
+      expect(suivi.recevoir('@k', a(BoucleAvatar.travaille, 20)), isFalse);
+      expect(suivi.recevoir('@k', a(BoucleAvatar.repos, 45)), isFalse);
+      expect(suivi.recevoir('@k', a(BoucleAvatar.parle, 60)), isTrue);
+      expect(suivi.eteindre('@k'), isTrue);
+      expect(suivi.eteindre('@k'), isFalse);
+    });
+
+    test("l'en-tête dit le libellé, sinon l'état", () {
+      ActiviteAgent a(BoucleAvatar etat, [String libelle = '']) =>
+          (etat: etat, libelle: libelle, ts: maintenant);
+      expect(libelleActiviteAgent(a(BoucleAvatar.travaille, 'Lit tes notes')),
+          'Lit tes notes');
+      expect(libelleActiviteAgent(a(BoucleAvatar.reflechit)), 'Réfléchit…');
+      expect(libelleActiviteAgent(a(BoucleAvatar.travaille)), 'Travaille…');
+      expect(libelleActiviteAgent(a(BoucleAvatar.parle)), 'Écrit…');
     });
   });
 }

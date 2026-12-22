@@ -3067,13 +3067,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   /// Ce que font les autres membres en ce moment, ou `null` : qui écrit ou
-  /// enregistre un vocal. L'enregistrement prime, c'est le plus parlant.
+  /// enregistre un vocal. L'enregistrement prime, c'est le plus parlant ; puis,
+  /// en tête-à-tête, ce que l'agent dit faire, plus précis que sa saisie.
   ({String libelle, bool enregistre})? _activite(matrix.Room room) {
     final enregistrent =
         ref.watch(enregistrentProvider(room.id)).value ?? const <String>[];
     final ecrivent =
         ref.watch(typingUsersProvider(room.id)).value ?? const <String>[];
     final enregistre = enregistrent.isNotEmpty;
+    final contact = room.otherUserMxid;
+    final agent = enregistre || contact == null
+        ? null
+        : ref.watch(activiteAgentsProvider(room.id)).value?[contact];
+    if (agent != null) {
+      return (libelle: libelleActiviteAgent(agent), enregistre: false);
+    }
     final ids = enregistre ? enregistrent : ecrivent;
     if (ids.isEmpty) return null;
 
