@@ -182,51 +182,18 @@ class ArchivedConversationsScreen extends ConsumerWidget {
       ref.read(matrixStateNotifierProvider.notifier).state++;
 
       if (context.mounted) {
-        _showMessage(
-          context,
-          'Conversation désarchivée',
-          isIOS: isIOS,
-        );
+        _showMessage(context, 'Conversation désarchivée');
       }
     }
   }
 
-  void _showMessage(BuildContext context, String message,
-      {required bool isIOS}) {
-    if (isIOS) {
-      final overlay = OverlayEntry(
-        builder: (context) => Positioned(
-          bottom: MediaQuery.of(context).padding.bottom + 80,
-          left: 16,
-          right: 16,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: CupertinoColors.systemGrey.darkColor,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                message,
-                style: const TextStyle(color: CupertinoColors.white),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        ),
-      );
-
-      Overlay.of(context).insert(overlay);
-      Future.delayed(const Duration(seconds: 2), overlay.remove);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+  void _showMessage(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Widget _buildEmptyState(BuildContext context, {required bool isIOS}) {

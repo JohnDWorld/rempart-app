@@ -500,46 +500,16 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     }
   }
 
-  /// Affiche un message adaptatif (SnackBar sur Material, toast-like sur iOS)
+  /// Un bandeau, sur iPhone comme ailleurs : `MessagerRempartCupertino` pose
+  /// le `ScaffoldMessenger` sous `CupertinoApp`.
   void _showMessage(String message, {bool isError = false}) {
-    if (estIOS) {
-      // Sur iOS, utiliser une overlay temporaire
-      final overlay = OverlayEntry(
-        builder: (context) => Positioned(
-          bottom: MediaQuery.of(context).padding.bottom + 80,
-          left: 16,
-          right: 16,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: isError
-                    ? CupertinoColors.systemRed.darkColor
-                    : CupertinoColors.systemGrey.darkColor,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                message,
-                style: const TextStyle(color: CupertinoColors.white),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        ),
-      );
-
-      Overlay.of(context).insert(overlay);
-      Future.delayed(const Duration(seconds: 2), overlay.remove);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
-        ),
-      );
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
+      ),
+    );
   }
 
   @override

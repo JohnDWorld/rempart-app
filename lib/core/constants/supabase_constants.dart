@@ -24,9 +24,6 @@ abstract class SupabaseConstants {
           ? dotenv.env['SUPABASE_SCHEMA']!.trim()
           : 'public';
 
-  /// URL du homeserver Matrix (depuis .env)
-  static String get matrixHomeserver => dotenv.env['MATRIX_HOMESERVER'] ?? '';
-
   /// Email pre-rempli sur l'ecran de connexion tant qu'aucune connexion n'a
   /// encore eu lieu sur cet appareil (confort de developpement : survit a une
   /// reinstallation, contrairement a l'email memorise). Vide en production.

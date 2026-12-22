@@ -451,30 +451,6 @@ class MatrixService {
     );
   }
 
-  /// Connexion avec token existant (pour intégration Supabase)
-  Future<void> loginWithToken({
-    required String userId,
-    required String accessToken,
-    required String deviceId,
-  }) async {
-    if (!_isInitialized) {
-      await init();
-    }
-
-    await _client!.checkHomeserver(
-      Uri.parse(MatrixConstants.homeserver),
-    );
-
-    // Restaurer la session avec le token
-    await _client!.init(
-      newToken: accessToken,
-      newUserID: UserId(userId),
-      newHomeserver: Uri.parse(MatrixConstants.homeserver),
-      newDeviceName: nomDeCetAppareil(),
-      newDeviceID: DeviceId(deviceId),
-    );
-  }
-
   /// Inscription d'un nouvel utilisateur
   Future<void> register({
     required String username,
@@ -1036,8 +1012,6 @@ class MatrixService {
   /// filtre, donc rien n'arrive plus de leur part.
   List<String> get utilisateursBloques => _client?.ignoredUsers ?? const [];
 
-  bool estBloque(String mxid) => utilisateursBloques.contains(mxid);
-
   /// Bloque un utilisateur : ses messages cessent d'arriver, et les
   /// conversations en tête-à-tête avec lui sont quittées.
   ///
@@ -1126,9 +1100,6 @@ class MatrixService {
 
   /// Liste des rooms jointes
   List<Room> get rooms => _client?.rooms ?? [];
-
-  /// Récupère une room par ID
-  Room? getRoom(String roomId) => _client?.getRoomById(RoomId(roomId));
 
   /// Ce compte sait-il lire un salon chiffré, autrement dit a-t-il des clés ?
   ///
@@ -1527,36 +1498,6 @@ class MatrixService {
     // parseCommands: false -> les messages commençant par « / » (ex. /ping vers
     // un bot) sont envoyés littéralement, pas interprétés comme commandes client.
     final eventId = await room.sendTextEvent(message, parseCommands: false);
-    return eventId;
-  }
-
-  /// Envoie une réponse à un message
-  Future<String?> sendReply({
-    required String roomId,
-    required String message,
-    required Event replyTo,
-  }) async {
-    final room = _client!.getRoomById(RoomId(roomId));
-    if (room == null) return null;
-
-    final eventId = await room.sendTextEvent(
-      message,
-      inReplyTo: replyTo,
-      parseCommands: false,
-    );
-    return eventId;
-  }
-
-  /// Envoie une image
-  Future<String?> sendImage({
-    required String roomId,
-    required MatrixFile file,
-  }) async {
-    final room = _client!.getRoomById(RoomId(roomId));
-    if (room == null) return null;
-    _exigerChiffrement(room);
-
-    final eventId = await room.sendFileEvent(file);
     return eventId;
   }
 
@@ -2272,24 +2213,6 @@ class MatrixService {
     );
   }
 
-  /// Édite un message
-  Future<void> editMessage({
-    required String roomId,
-    required String eventId,
-    required String newContent,
-  }) async {
-    final room = _client!.getRoomById(RoomId(roomId));
-    if (room == null) return;
-
-    final event = await room.getEventById(EventId(eventId));
-    if (event == null) return;
-
-    await event.room.sendTextEvent(
-      newContent,
-      editEventId: EventId(eventId),
-    );
-  }
-
   /// Retire un message, qu'il soit parti ou non.
   ///
   /// Deux gestes différents sous un même mot. Un message parvenu au serveur
@@ -2315,15 +2238,6 @@ class MatrixService {
       return;
     }
     await message.room.redactEvent(message.eventId, reason: raison);
-  }
-
-  /// Charge l'historique des messages
-  Future<void> loadMoreMessages(String roomId, {int historyCount = 50}) async {
-    final room = _client!.getRoomById(RoomId(roomId));
-    if (room == null) return;
-
-    final timeline = await room.getTimeline();
-    await timeline.requestHistory(historyCount: historyCount);
   }
 
   /// Marque les messages comme lus
@@ -2392,18 +2306,6 @@ class MatrixService {
       presence,
       statusMsg: statusMessage,
     );
-  }
-
-  // ============================================
-  // Streams et événements
-  // ============================================
-
-  /// Stream des mises à jour de synchronisation
-  Stream<SyncUpdate>? get onSync => _client?.onSync.stream;
-
-  /// Stream de toutes les rooms
-  Stream<List<Room>>? get onRoomsUpdate {
-    return _client?.onSync.stream.map((_) => rooms);
   }
 
   // ============================================
@@ -2477,27 +2379,6 @@ class MatrixService {
     return userId;
   }
 
-  /// Obtient le nom d'affichage d'un utilisateur
-  Future<String?> getUserDisplayName(String userId) async {
-    try {
-      final profile = await _client!.getProfileFromUserId(UserId(userId));
-      return profile.displayName;
-    } catch (e) {
-      debugPrint('Erreur récupération profil: $e');
-      return null;
-    }
-  }
-
-  /// Obtient l'avatar d'un utilisateur
-  Future<Uri?> getUserAvatarUrl(String userId) async {
-    try {
-      final profile = await _client!.getProfileFromUserId(UserId(userId));
-      return profile.avatarUrl;
-    } catch (e) {
-      debugPrint('Erreur récupération avatar: $e');
-      return null;
-    }
-  }
 }
 
 /// Un envoi groupé qui n'est pas allé au bout : [envoyes] médias sont partis,

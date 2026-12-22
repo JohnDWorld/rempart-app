@@ -149,21 +149,12 @@ extension RoomHelpers on Room {
   DateTime? get lastMessageTime =>
       _dernierMessageIllisible ? null : lastEvent?.originServerTs;
 
-  /// Obtient l'ID du dernier expéditeur
-  String? get lastMessageSenderId => lastEvent?.senderId;
-
   /// La room porte-t-elle un historique de discussion ?
   ///
   /// `lastEvent` est déjà filtré par le SDK sur les types dignes d'un aperçu :
   /// sa présence signale un vrai échange, son absence une room restée vide.
   /// Un dernier message illisible ne compte pas : rien n'en sera montré.
   bool get porteUnHistorique => lastEvent != null && !_dernierMessageIllisible;
-
-  /// Liste des membres de la room
-  List<User> get membersList => getParticipants();
-
-  /// Nombre de membres
-  int get memberCount => summary.mJoinedMemberCount ?? 1;
 
   String _getMemberEventText(Event event) {
     final membership = event.content['membership'] as String?;
@@ -183,8 +174,6 @@ extension RoomHelpers on Room {
         return '';
     }
   }
-
-  /// Extrait le localpart d'un Matrix ID
 }
 
 /// Extensions pour Event (équivalent de Message)
@@ -237,13 +226,6 @@ extension EventHelpers on Event {
   /// chercher un accusé posé sur cet événement précis.
   bool get luParUnAutre => room.derniersAccuses.values
       .any((quand) => !quand.isBefore(originServerTs));
-
-  /// Vérifie si c'est un message système
-  bool get isSystemMessage =>
-      type == EventTypes.RoomMember ||
-      type == EventTypes.RoomCreate ||
-      type == EventTypes.RoomName ||
-      type == EventTypes.RoomTopic;
 
   /// Le message transporte-t-il un fichier ?
   bool get porteUnFichier =>
@@ -456,15 +438,6 @@ extension EventHelpers on Event {
     if (url == null) return null;
     return Uri.tryParse(url);
   }
-
-  /// Télécharge et retourne l'URL HTTP du fichier
-  Future<Uri?> getAttachmentHttpUrl() async {
-    final mxcUrl = attachmentUrl;
-    if (mxcUrl == null) return null;
-    return mxcUrl.getDownloadUri(room.client);
-  }
-
-  /// Extrait le localpart d'un Matrix ID
 }
 
 /// Informations sur un fichier attaché
@@ -486,15 +459,6 @@ class MatrixFileInfo {
   final int? height;
   final int? duration;
   final String? thumbnailUrl;
-
-  /// Vérifie si c'est une image
-  bool get isImage => mimeType?.startsWith('image/') ?? false;
-
-  /// Vérifie si c'est une vidéo
-  bool get isVideo => mimeType?.startsWith('video/') ?? false;
-
-  /// Vérifie si c'est un audio
-  bool get isAudio => mimeType?.startsWith('audio/') ?? false;
 
   /// Taille formatée (ex: "2.5 MB")
   String get formattedSize {
@@ -521,52 +485,6 @@ class MatrixFileInfo {
 extension UserHelpers on User {
   /// Nom d'affichage ou ID local
   String get name => displayName ?? _extractLocalpart(id) ?? id;
-
-  /// URL de l'avatar HTTP
-  Future<Uri?> avatarHttpUrl(Client client) async {
-    if (avatarUrl == null) return null;
-    return avatarUrl!.getThumbnailUri(
-      client,
-      width: 256,
-      height: 256,
-    );
-  }
-
-  /// Vérifie si l'utilisateur est en ligne
-  Future<bool> isOnlineAsync(Client client) async {
-    try {
-      final presence = await client.fetchCurrentPresence(id);
-      return presence.presence == PresenceType.online;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  /// Extrait le localpart d'un Matrix ID
-}
-
-/// Classe utilitaire pour les Matrix IDs
-class MatrixIdHelper {
-  /// Extrait le localpart d'un Matrix ID (@user:domain.com -> user)
-  static String? extractLocalpart(String matrixId) {
-    if (matrixId.startsWith('@') && matrixId.contains(':')) {
-      return matrixId.substring(1, matrixId.indexOf(':'));
-    }
-    return null;
-  }
-
-  /// Extrait le domaine d'un Matrix ID (@user:domain.com -> domain.com)
-  static String? extractDomain(String matrixId) {
-    if (matrixId.contains(':')) {
-      return matrixId.substring(matrixId.indexOf(':') + 1);
-    }
-    return null;
-  }
-
-  /// Crée un Matrix ID complet à partir d'un localpart et domaine
-  static String createUserId(String localpart, String domain) {
-    return '@$localpart:$domain';
-  }
 }
 
 /// Ordre de préférence entre deux tête-à-tête ouverts avec le même contact.

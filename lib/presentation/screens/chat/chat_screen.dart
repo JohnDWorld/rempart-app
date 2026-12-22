@@ -1958,6 +1958,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final texteCourant = _texteAffiche(event);
     final controller = TextEditingController(text: texteCourant);
 
+    Future<void> valider(BuildContext context) async {
+      final newContent = controller.text.trim();
+      if (newContent.isNotEmpty && newContent != texteCourant) {
+        final room = ref.read(roomProvider(widget.conversationId));
+        await room?.sendTextEvent(newContent, editEventId: event.eventId);
+      }
+      if (context.mounted) Navigator.pop(context);
+    }
+
     if (estIOS) {
       showCupertinoDialog(
         context: context,
@@ -1978,17 +1987,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: const Text('Annuler'),
             ),
             CupertinoDialogAction(
-              onPressed: () async {
-                final newContent = controller.text.trim();
-                if (newContent.isNotEmpty && newContent != texteCourant) {
-                  final room = ref.read(roomProvider(widget.conversationId));
-                  await room?.sendTextEvent(
-                    newContent,
-                    editEventId: event.eventId,
-                  );
-                }
-                if (context.mounted) Navigator.pop(context);
-              },
+              onPressed: () => valider(context),
               child: const Text('Modifier'),
             ),
           ],
@@ -2011,17 +2010,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: const Text('Annuler'),
             ),
             FilledButton(
-              onPressed: () async {
-                final newContent = controller.text.trim();
-                if (newContent.isNotEmpty && newContent != texteCourant) {
-                  final room = ref.read(roomProvider(widget.conversationId));
-                  await room?.sendTextEvent(
-                    newContent,
-                    editEventId: event.eventId,
-                  );
-                }
-                if (context.mounted) Navigator.pop(context);
-              },
+              onPressed: () => valider(context),
               child: const Text('Modifier'),
             ),
           ],

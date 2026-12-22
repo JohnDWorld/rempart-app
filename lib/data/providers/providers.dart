@@ -186,13 +186,6 @@ final profileSearchProvider =
   ];
 });
 
-/// Provider pour observer le profil en temps réel
-final profileStreamProvider =
-    StreamProvider.family<Profile, String>((ref, userId) {
-  final profileService = ref.watch(profileServiceProvider);
-  return profileService.watchProfile(userId);
-});
-
 // ============================================
 // Matrix Room Providers (Conversations)
 // ============================================
@@ -473,78 +466,6 @@ final roomMembersProvider =
   return room.requestParticipants();
 });
 
-/// Recherche parmi les conversations existantes, par nom du correspondant.
-///
-/// Le nom cherché est celui que l'utilisateur voit dans la liste : celui du
-/// profil Supabase quand il existe, sinon le nom Matrix. Chercher sur le seul
-/// `room.displayName` raterait les contacts renommés côté Supabase.
-final conversationSearchProvider =
-    FutureProvider.family<List<matrix.Room>, String>((ref, query) async {
-  final recherche = query.trim().toLowerCase();
-  if (recherche.isEmpty) return [];
-
-  final rooms = ref.watch(sortedRoomsProvider);
-  final resultats = <matrix.Room>[];
-  for (final room in rooms) {
-    final contactMxid = room.otherUserMxid;
-    var nom = room.displayName;
-    if (contactMxid != null) {
-      final contact =
-          await ref.watch(contactProfileProvider(contactMxid).future);
-      final nomSupabase = contact.name;
-      if (nomSupabase != null && nomSupabase.isNotEmpty) {
-        nom = nomSupabase;
-      }
-    }
-    if (nom.toLowerCase().contains(recherche)) {
-      resultats.add(room);
-    }
-  }
-  return resultats;
-});
-
-/// Provider pour observer les mises à jour Matrix
-final matrixSyncProvider = StreamProvider<matrix.SyncUpdate>((ref) {
-  final matrixService = ref.watch(matrixServiceProvider);
-  final stream = matrixService.onSync;
-  if (stream == null) return const Stream.empty();
-  return stream;
-});
-
-// ============================================
-// Matrix Timeline Providers (Messages)
-// ============================================
-
-/// Provider pour la timeline d'une room
-final timelineProvider =
-    FutureProvider.family<matrix.Timeline?, String>((ref, roomId) async {
-  final room = ref.watch(roomProvider(roomId));
-  if (room == null) return null;
-
-  return room.getTimeline();
-});
-
-/// Provider pour les événements (messages) d'une room
-final roomEventsProvider =
-    Provider.family<List<matrix.Event>, String>((ref, roomId) {
-  final timeline = ref.watch(timelineProvider(roomId)).value;
-  if (timeline == null) return [];
-
-  // Filtrer seulement les messages (pas les événements système)
-  return timeline.events
-      .where(
-        (e) =>
-            (e.type == matrix.EventTypes.Message ||
-                e.type == matrix.EventTypes.Encrypted ||
-                e.type == matrix.EventTypes.Sticker) &&
-            // Une édition remplace le contenu de sa cible : elle est appliquée
-            // à l'affichage (`getDisplayEvent`), jamais listée comme un
-            // message à part entière.
-            !e.estUneEdition,
-      )
-      .toList();
-});
-
 /// Battement du sync Matrix.
 ///
 /// Les accusés de lecture et l'état de saisie voyagent en événements
@@ -820,9 +741,6 @@ final derniersLusProvider = StateProvider<Map<String, String>>(
 /// State pour la room sélectionnée
 final selectedRoomIdProvider = StateProvider<String?>((ref) => null);
 
-/// State pour le message en cours de réponse
-final replyToEventProvider = StateProvider<matrix.Event?>((ref) => null);
-
 /// State pour la recherche de contacts
 final contactSearchQueryProvider = StateProvider<String>((ref) => '');
 
@@ -861,13 +779,6 @@ final horsLigneProvider = StreamProvider<bool>((ref) async* {
   await for (final maj in client.onSyncStatus.stream) {
     yield maj.status == matrix.SyncStatus.error;
   }
-});
-
-/// Provider pour l'état d'initialisation Matrix
-final matrixInitializedProvider = Provider<bool>((ref) {
-  ref.watch(matrixStateNotifierProvider);
-  final matrixService = ref.watch(matrixServiceProvider);
-  return matrixService.isInitialized;
 });
 
 // ===========================================================================

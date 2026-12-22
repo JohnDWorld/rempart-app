@@ -20,13 +20,6 @@ class ProfileService {
 
   final SupabaseClient _client;
 
-  /// Récupérer le profil de l'utilisateur courant
-  Future<Profile?> getCurrentProfile() async {
-    final userId = _client.auth.currentUser?.id;
-    if (userId == null) return null;
-    return getProfile(userId);
-  }
-
   /// Récupérer un profil par ID.
   ///
   /// Par la fonction bornée `profils_par_id`, pas par la table : la lecture
@@ -173,12 +166,4 @@ class ProfileService {
         .update({'avatar_url': null}).eq('id', userId);
   }
 
-  /// Stream des changements de profil
-  Stream<Profile> watchProfile(String userId) {
-    return _client
-        .from('profiles')
-        .stream(primaryKey: ['id'])
-        .eq('id', userId)
-        .map((data) => Profile.fromJson(data.first));
-  }
 }

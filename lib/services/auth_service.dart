@@ -640,14 +640,6 @@ class AuthService {
     return base64Url.encode(bytes);
   }
 
-  /// Connexion avec magic link (email)
-  Future<void> signInWithMagicLink({required String email}) async {
-    await _client.auth.signInWithOtp(
-      email: email,
-      emailRedirectTo: 'fr.rempart-messenger.app://login-callback',
-    );
-  }
-
   /// Connexion avec OAuth (Google, Apple, etc.)
   Future<bool> signInWithOAuth(OAuthProvider provider) {
     return _client.auth.signInWithOAuth(

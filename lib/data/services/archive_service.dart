@@ -25,11 +25,6 @@ class ArchiveService {
     return list.toSet();
   }
 
-  /// Vérifie si une room est archivée
-  bool isArchived(String roomId) {
-    return archivedRoomIds.contains(roomId);
-  }
-
   /// Archive une conversation
   Future<void> archiveRoom(String roomId) async {
     final archived = archivedRoomIds..add(roomId);
@@ -46,15 +41,4 @@ class ArchiveService {
     debugPrint('ArchiveService: Room $roomId désarchivée');
   }
 
-  /// Désarchive toutes les conversations
-  Future<void> unarchiveAll() async {
-    // Une liste vide, et non une clé effacée : l'effacement ne se
-    // distinguerait pas de « jamais archivé », que la fusion ne publie pas.
-    await _prefs?.setStringList(cleArchives, const []);
-    await PreferencesCompte.instance.modifie(cleArchives);
-    debugPrint('ArchiveService: Toutes les rooms désarchivées');
-  }
-
-  /// Nombre de conversations archivées
-  int get archivedCount => archivedRoomIds.length;
 }
