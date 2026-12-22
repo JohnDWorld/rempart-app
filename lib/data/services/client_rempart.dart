@@ -111,3 +111,31 @@ class EnvoiAnnule extends MatrixException {
           'error': 'message supprimé avant son envoi',
         });
 }
+
+/// Client d'une tâche d'arrière-plan (push, bouton d'une notification), monté
+/// sur la base de l'application : il ne la vide ni ne la supprime jamais.
+///
+/// Quand `init` échoue, le SDK appelle `clear` (raison `initFailed`), qui vide
+/// la base, et la supprime si la vidange échoue. Il fait de même quand le
+/// serveur refuse le jeton. Pour l'application, c'est une déconnexion voulue.
+/// Pour un client réveillé par un push, une erreur pendant `init` (compte de
+/// chiffrement illisible, donnée inattendue en base) effaçait la session de
+/// l'appareil et ses clés locales, application fermée, sans que personne
+/// l'ait demandé. Rejoué avec le SDK 20 et un vrai SQLite : session effacée par
+/// `Client`, intacte par ce client. Toujours là en 21.0.0 (REMPART-60). La
+/// décision revient à l'application, à son prochain démarrage.
+class ClientEphemere extends ClientRempart {
+  ClientEphemere(
+    super.clientName, {
+    required super.database,
+    super.sendTimelineEventTimeout,
+  });
+
+  @override
+  Future<void> clear({
+    SessionClearReason reason = SessionClearReason.unspecified,
+  }) async {
+    Logs().w("Client éphémère : base de l'application laissée intacte ($reason)");
+    await abortSync();
+  }
+}

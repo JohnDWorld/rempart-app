@@ -356,6 +356,7 @@ class NotificationService {
     final apercu = roomId == null
         ? null
         : await apercuDuPush(roomId: roomId, eventId: eventId);
+    if (identical(apercu, dejaLu)) return;
     if (apercu == null || roomId == null) {
       await _afficherNeutre(roomId);
       return;

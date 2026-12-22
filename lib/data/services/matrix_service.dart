@@ -277,12 +277,20 @@ class MatrixService {
   /// rafraîchir », qui doit rendre la main vite et non attendre la fin du
   /// long-poll en cours. D'où l'abandon préalable : sans lui, `oneShotSync`
   /// se contente d'attendre la requête déjà en vol, jusqu'à sa fin.
+  ///
+  /// Sans attente côté serveur : le push qui la déclenche dit déjà qu'il y a
+  /// du nouveau. Avec 10 s d'attente, plus les 3 s que le SDK laisse entre
+  /// deux synchronisations, elle finissait vers 13 s quand l'application
+  /// avait déjà le message, et au-delà des 15 s accordées par
+  /// `NotificationService._rattraperPush` dans 8 cas sur 54 (journaux de
+  /// Synapse, semaine du 14 décembre 2026) : l'avis neutre remplaçait alors
+  /// la notification complète du salon (REMPART-42).
   Future<void> resynchroniser() async {
     final client = _client;
     if (client == null || !client.isLogged()) return;
     await client.abortSync();
     try {
-      await client.oneShotSync(timeout: const Duration(seconds: 10));
+      await client.oneShotSync(timeout: Duration.zero);
     } finally {
       // `abortSync` a coupé la boucle de fond : sans ça, plus rien ne
       // syncerait après un rafraîchissement manuel.

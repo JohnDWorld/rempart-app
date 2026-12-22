@@ -326,6 +326,12 @@ class MainActivity : FlutterActivity() {
                         packageManager.canRequestPackageInstalls(),
                 )
 
+                // L'architecture preferee du telephone, pour choisir l'APK
+                // qui ne porte que la sienne. La premiere seulement : un
+                // emulateur x86_64 annonce aussi arm64-v8a, qu'il ne fait
+                // que traduire.
+                "abi" -> reponse.success(Build.SUPPORTED_ABIS.firstOrNull())
+
                 "ouvrirReglageInstallation" -> {
                     startActivity(
                         Intent(

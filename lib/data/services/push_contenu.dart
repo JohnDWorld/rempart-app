@@ -33,10 +33,11 @@ import 'vocal_notification.dart';
 /// (`PresenceIsolate.applicationVivante`) : deux clients sur la même base se
 /// disputent son verrou.
 ///
-/// `ClientRempart`, comme l'application : il refuse d'écrire en clair dans un
+/// `ClientEphemere`, donc `ClientRempart` comme l'application : il ne vide
+/// jamais la base quand quelque chose échoue, refuse d'écrire en clair dans un
 /// salon chiffré, et ne transforme pas un identifiant en nom « embelli »
 /// (`U Ae9db…`), qui partait en titre de notification.
-Future<ClientRempart> clientEphemere() async {
+Future<ClientEphemere> clientEphemere() async {
   // vodozemac AVANT le client : sans lui, `Client.init` laisse le module de
   // chiffrement à null, et rien ne se déchiffre ni ne se chiffre.
   if (!vod.isInitialized()) {
@@ -46,7 +47,7 @@ Future<ClientRempart> clientEphemere() async {
   final base = await openDatabase(
     '${dossier.path}/${MatrixConstants.applicationName}.db',
   );
-  return ClientRempart(
+  return ClientEphemere(
     MatrixConstants.applicationName,
     database: await MatrixSdkDatabase.init(
       MatrixConstants.applicationName,
@@ -64,34 +65,68 @@ Future<ClientRempart> clientEphemere() async {
     ..syncPresence = PresenceType.offline;
 }
 
+/// Rendu par [apercuDuPush] pour un message déjà lu sur un autre appareil :
+/// rien à afficher, pas même l'avis neutre.
+const dejaLu = ApercuNotification(titre: '', corps: '');
+
 Future<ApercuNotification?> apercuDuPush({
   required String roomId,
   required String eventId,
+  @visibleForTesting Future<Client> Function() ouvrir = _ouvrirClientDuPush,
 }) {
   // Ceinture de sécurité : quoi qu'il arrive, cet isolate lâche la base au
   // bout de quinze secondes. Le garde d'appel doit déjà l'empêcher d'ouvrir
   // une base tenue par l'application, mais si jamais il échouait, une attente
   // sans fin sur un verrou SQLite immobiliserait les deux côtés. Mieux vaut
   // une notification sans contenu qu'une application figée.
-  return _apercuDuPush(roomId: roomId, eventId: eventId)
+  return _apercuDuPush(roomId: roomId, eventId: eventId, ouvrir: ouvrir)
       .timeout(const Duration(seconds: 15), onTimeout: () => null);
 }
 
-Future<ApercuNotification?> _apercuDuPush({
-  required String roomId,
-  required String eventId,
-}) async {
-  Client? client;
+Future<Client> _ouvrirClientDuPush() async {
+  final client = await clientEphemere();
   try {
-    client = await clientEphemere();
-
-    // Le strict nécessaire : ni premier `/sync` attendu, ni chargement complet
-    // des rooms. On ne veut qu'une chose, et l'utilisateur attend sa
+    // Le strict nécessaire : ni premier `/sync` attendu, ni chargement
+    // complet des rooms. On ne veut qu'une chose, et l'utilisateur attend sa
     // notification maintenant.
     await client.init(
       waitForFirstSync: false,
       waitUntilLoadCompletedLoaded: false,
     );
+  } catch (_) {
+    // Jamais rendu, il ne serait refermé par personne.
+    await client.dispose();
+    rethrow;
+  }
+  return client;
+}
+
+/// Le client des push en cours, partagé : un seul à la fois sur la base.
+///
+/// Les push arrivent en rafale (un agent écrit trois messages, ou plusieurs
+/// salons parlent à la fois), et firebase_messaging lance d'un coup ceux qui
+/// ont attendu le démarrage de l'isolate. Chacun ouvrait son propre client,
+/// or sqflite rend la MÊME base pour le même fichier : le premier à finir la
+/// refermait sous les autres (« This database has already been closed »), qui
+/// tombaient sur l'avis neutre, à la place de la notification complète déjà
+/// affichée pour le salon. Du 14 au 21 décembre 2026, 132 des 235 clients ouverts
+/// par le téléphone de John démarraient à moins de 3 s d'un autre
+/// (REMPART-42).
+Future<Client>? _clientPartage;
+var _pushEnCours = 0;
+
+/// La fermeture du client précédent : un nouveau client attend qu'elle soit
+/// finie, sans quoi sqflite lui rendrait la base en train de se refermer.
+Future<void> _fermeture = Future.value();
+
+Future<ApercuNotification?> _apercuDuPush({
+  required String roomId,
+  required String eventId,
+  required Future<Client> Function() ouvrir,
+}) async {
+  _pushEnCours++;
+  try {
+    final client = await (_clientPartage ??= _fermeture.then((_) => ouvrir()));
     if (!client.isLogged()) return null;
 
     final evenement = await client.getEventByPushNotification(
@@ -101,10 +136,10 @@ Future<ApercuNotification?> _apercuDuPush({
       // d'abîmer quelque chose ici. La synchronisation normale rattrapera.
       storeInDatabase: false,
     );
-    // null = message déjà lu ailleurs, ou introuvable. Ne pas notifier du tout
-    // serait le bon geste, mais l'appelant a déjà décidé qu'il notifiait :
-    // il retombera sur l'avis neutre.
-    if (evenement == null) return null;
+    // null = message déjà lu sur un autre appareil (introuvable, le SDK
+    // lève) : on ne notifie pas. L'avis neutre faisait sonner le téléphone
+    // pour chaque réponse d'agent lue sur la version web.
+    if (evenement == null) return dejaLu;
 
     // Une réaction n'est pas un message, mais elle mérite d'être annoncée : on
     // répond à un agent par un ✅, et savoir qu'il a été vu compte.
@@ -162,6 +197,16 @@ Future<ApercuNotification?> _apercuDuPush({
     debugPrint('Push: contenu indisponible ($e)');
     return null;
   } finally {
-    await client?.dispose();
+    if (--_pushEnCours == 0) {
+      final partage = _clientPartage;
+      _clientPartage = null;
+      _fermeture = () async {
+        try {
+          await (await partage)?.dispose();
+        } catch (_) {
+          // Client jamais ouvert : rien à refermer.
+        }
+      }();
+    }
   }
 }

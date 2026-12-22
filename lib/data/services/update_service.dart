@@ -21,15 +21,29 @@ class VersionDisponible {
     required this.notes,
   });
 
-  factory VersionDisponible.fromJson(Map<String, dynamic> json) =>
-      VersionDisponible(
-        versionCode: (json['versionCode'] as num).toInt(),
-        versionName: (json['versionName'] as String?) ?? '',
-        url: json['url'] as String,
-        sha256: ((json['sha256'] as String?) ?? '').toLowerCase(),
-        taille: (json['size'] as num?)?.toInt() ?? 0,
-        notes: (json['notes'] as String?) ?? '',
-      );
+  /// [abi] : l'architecture du téléphone (`arm64-v8a`…). Le manifeste propose
+  /// un APK par architecture dans `apks`, trois fois plus léger que
+  /// l'universel ; sans APK pour celle-ci, ou sans [abi], c'est l'universel,
+  /// celui des champs du haut. Ces champs restent ceux que lisent les versions
+  /// d'avant le découpage (1.0.0+166 et antérieures) : ils doivent toujours
+  /// désigner l'universel, le seul qui s'installe partout.
+  factory VersionDisponible.fromJson(
+    Map<String, dynamic> json, {
+    String? abi,
+  }) {
+    final propre = (json['apks'] as Map<String, dynamic>?)?[abi];
+    final apk = propre is Map<String, dynamic> && propre['url'] is String
+        ? propre
+        : json;
+    return VersionDisponible(
+      versionCode: (json['versionCode'] as num).toInt(),
+      versionName: (json['versionName'] as String?) ?? '',
+      url: apk['url'] as String,
+      sha256: ((apk['sha256'] as String?) ?? '').toLowerCase(),
+      taille: (apk['size'] as num?)?.toInt() ?? 0,
+      notes: (json['notes'] as String?) ?? '',
+    );
+  }
 
   final int versionCode;
   final String versionName;
@@ -154,6 +168,10 @@ class UpdateService {
       final corps = await reponse.transform(utf8.decoder).join();
       return VersionDisponible.fromJson(
         jsonDecode(corps) as Map<String, dynamic>,
+        // Sans réponse, l'universel : il s'installe partout.
+        abi: await _canal
+            .invokeMethod<String>('abi')
+            .catchError((Object _) => null),
       );
     } finally {
       client.close();
