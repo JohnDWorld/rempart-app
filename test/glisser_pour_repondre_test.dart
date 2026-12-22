@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rempart_app/presentation/widgets/chat/glisser_pour_repondre.dart';
 
 /// Le glissement pour répondre.

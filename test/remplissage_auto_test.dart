@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rempart_app/presentation/screens/auth/login_screen.dart';
 
 /// Les champs de connexion se présentent aux gestionnaires de mots de passe.

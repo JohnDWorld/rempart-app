@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rempart_app/presentation/screens/legal/document_legal.dart';
 import 'package:rempart_app/presentation/screens/legal/politique_confidentialite_screen.dart';
 

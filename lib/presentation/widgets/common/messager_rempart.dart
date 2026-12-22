@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Hôte des bandeaux (`SnackBar`) de toute l'application, posé dans le
 /// `builder` de `MaterialApp` comme de `CupertinoApp`.

@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rempart_app/core/utils/erreur_de_lien.dart';
 import 'package:rempart_app/presentation/screens/auth/mot_de_passe_oublie_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';

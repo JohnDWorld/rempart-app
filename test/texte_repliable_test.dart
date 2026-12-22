@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rempart_app/presentation/widgets/chat/texte_repliable.dart';
 
 /// La transcription d'un long vocal restait affichée en entier et couvrait

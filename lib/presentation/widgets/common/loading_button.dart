@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Bouton avec indicateur de chargement intégré
 class LoadingButton extends StatelessWidget {

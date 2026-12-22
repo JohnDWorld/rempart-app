@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Un texte long replié à quelques lignes, avec « Voir plus » et
 /// « Voir moins ».

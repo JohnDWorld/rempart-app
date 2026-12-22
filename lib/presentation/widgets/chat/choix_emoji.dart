@@ -1,6 +1,5 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
-import 'package:flutter/material.dart';
-import 'package:material_ui/material_ui.dart' as mui;
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/nom_utilisateur.dart';
 import '../adaptive/adaptive.dart';
@@ -78,14 +77,20 @@ class ChoixEmoji extends StatelessWidget {
       color: fond,
       shape: theme.bottomSheetTheme.shape,
       clipBehavior: Clip.antiAlias,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          // La recherche ouvre le clavier : la feuille monte avec lui.
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: _PontMaterialUi(
+      // Le champ de recherche du paquet ne retire que la bordure : avec le
+      // thème des champs de Rempart, il prenait un fond et un contour de
+      // focus coupé au bord droit. Il reste nu, sur le fond de la feuille.
+      child: Theme(
+        data: theme.copyWith(
+          inputDecorationTheme: const InputDecorationThemeData(),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            // La recherche ouvre le clavier : la feuille monte avec lui.
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
             child: EmojiPicker(
               // Quelques emojis du jeu portent une espace à la fin.
               onEmojiSelected: (_, emoji) => onChoisi(emoji.emoji.trim()),
@@ -126,53 +131,6 @@ class ChoixEmoji extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Depuis sa version 5, le sélecteur dessine ses onglets, sa recherche et ses
-/// boutons avec `material_ui`, une bibliothèque distincte de `flutter/material` :
-/// ses widgets cherchent SES localisations et SON thème, que l'application
-/// (`MaterialApp` et `CupertinoApp` de Flutter) ne fournit pas. Sans ce pont,
-/// les onglets levaient « No MaterialLocalizations found » (bloc rouge à la
-/// place du sélecteur), la recherche « No Material widget found » (son champ
-/// compte sur un `Material` ancêtre, qui doit être le sien), et le curseur
-/// prenait le thème clair par défaut, même en sombre. À retirer avec la
-/// migration de l'application vers `material_ui`.
-class _PontMaterialUi extends StatelessWidget {
-  const _PontMaterialUi({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final c = theme.colorScheme;
-    return Localizations.override(
-      context: context,
-      delegates: const [mui.GlobalMaterialLocalizations.delegate],
-      child: mui.Theme(
-        data: mui.ThemeData(
-          fontFamily: theme.textTheme.bodyLarge?.fontFamily,
-          colorScheme: mui.ColorScheme(
-            brightness: c.brightness,
-            primary: c.primary,
-            onPrimary: c.onPrimary,
-            secondary: c.secondary,
-            onSecondary: c.onSecondary,
-            error: c.error,
-            onError: c.onError,
-            surface: c.surface,
-            onSurface: c.onSurface,
-            onSurfaceVariant: c.onSurfaceVariant,
-            outlineVariant: c.outlineVariant,
-          ),
-        ),
-        child: mui.Material(
-          type: mui.MaterialType.transparency,
-          child: child,
         ),
       ),
     );

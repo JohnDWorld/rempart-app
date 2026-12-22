@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Le logo de Rempart, dessiné : écusson hexagonal et « R » créneau.
 ///

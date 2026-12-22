@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:rempart_app/core/utils/activite.dart';
 import 'package:rempart_app/presentation/widgets/chat/indicateur_activite.dart';

@@ -1,7 +1,7 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+171
+version: 1.0.0+172
 environment:
   sdk: ^3.14.0
   flutter: '>=3.50.0'
@@ -115,9 +115,10 @@ dependencies:
   flutter_image_compress: ^2.5.1
   flutter_tts: ^4.2.5
   emoji_picker_flutter: ^5.0.1
-  # Le selecteur d'emojis 5 dessine avec material_ui : ChoixEmoji lui fournit
-  # ses localisations et son theme (_PontMaterialUi).
+  # L'interface dessine avec material_ui et cupertino_ui, qui remplacent
+  # flutter/material et flutter/cupertino depuis Flutter 3.47 (REMPART-33).
   material_ui: ^1.14.0
+  cupertino_ui: ^1.1.8
 
   # ===========================================
   # BIOMETRIE (ajouter plus tard)

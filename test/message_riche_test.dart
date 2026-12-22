@@ -1,6 +1,6 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rempart_app/presentation/widgets/chat/message_riche.dart';
 
 /// Le rendu du `formatted_body` reçoit du HTML produit par une gateway ou par

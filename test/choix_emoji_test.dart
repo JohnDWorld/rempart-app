@@ -1,6 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' as mui;
+import 'package:material_ui/material_ui.dart';
 import 'package:rempart_app/app/theme.dart';
 import 'package:rempart_app/data/providers/emoji_jaime.dart';
 import 'package:rempart_app/presentation/widgets/chat/choix_emoji.dart';
@@ -69,9 +68,10 @@ void main() {
     expect(choisi, '😂');
   });
 
-  // Le sélecteur 5 dessine avec material_ui, qui ne lit ni les localisations
-  // ni le thème de flutter/material : sans le pont, ses onglets levaient et sa
-  // recherche prenait le thème clair en sombre (REMPART-61).
+  // Le sélecteur 5 dessine avec material_ui : l'application doit lui fournir
+  // ses localisations, son thème et son Material, sans quoi ses onglets
+  // levaient et sa recherche prenait le thème clair en sombre (REMPART-61,
+  // puis REMPART-33 pour toute l'application).
   testWidgets('le sélecteur et sa recherche suivent le thème sombre de Rempart', (t) async {
     SharedPreferences.setMockInitialValues({});
     await t.pumpWidget(
@@ -87,16 +87,21 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    final dedans = t.element(find.byType(mui.TabBar));
-    final theme = mui.Theme.of(dedans);
+    final dedans = t.element(find.byType(TabBar));
+    final theme = Theme.of(dedans);
     expect(theme.brightness, Brightness.dark);
     expect(theme.colorScheme.primary, RempartTheme.dark.colorScheme.primary);
-    expect(mui.MaterialLocalizations.of(dedans), isNotNull);
+    expect(MaterialLocalizations.of(dedans), isNotNull);
 
     await t.tap(find.byIcon(Icons.search));
     await t.pumpAndSettle();
     await t.enterText(find.byType(EditableText), 'coeur');
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
+    // Le champ reste nu : le thème des champs de Rempart lui donnait un fond
+    // et un contour de focus coupé au bord droit de la feuille.
+    final champ = t.widget<InputDecorator>(find.byType(InputDecorator)).decoration;
+    expect(champ.filled, isNot(isTrue));
+    expect(champ.focusedBorder, anyOf(isNull, InputBorder.none));
   });
 }

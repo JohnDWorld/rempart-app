@@ -1,6 +1,6 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/plateforme.dart';
 
@@ -402,7 +402,11 @@ abstract class RempartTheme {
         ),
       ),
 
+      // material_ui voile les dialogues et les feuilles d'un scrim à 32 %
+      // (Material 3), là où flutter/material posait du noir à 54 % : on garde
+      // le voile d'avant le passage à material_ui (REMPART-33).
       dialogTheme: DialogThemeData(
+        barrierColor: Colors.black54,
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
@@ -414,6 +418,7 @@ abstract class RempartTheme {
       ),
 
       bottomSheetTheme: BottomSheetThemeData(
+        modalBarrierColor: Colors.black54,
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
