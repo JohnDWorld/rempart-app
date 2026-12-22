@@ -103,6 +103,40 @@ import UIKit
       }
     }
 
+    // Transcription d'un vocal, sur l'iPhone seulement (Transcription).
+    FlutterMethodChannel(name: "rempart/transcription", binaryMessenger: messager)
+      .setMethodCallHandler { appel, reponse in
+        let arguments = appel.arguments as? [String: Any]
+        let langue = arguments?["langue"] as? String ?? "fr-FR"
+        switch appel.method {
+        case "disponible":
+          reponse(Transcription.disponible(langue: langue))
+        case "transcrire":
+          guard let chemin = arguments?["chemin"] as? String else {
+            reponse(FlutterError(code: "indisponible", message: nil, details: nil))
+            return
+          }
+          Task {
+            do {
+              let texte = try await Transcription.transcrire(chemin: chemin, langue: langue)
+              await MainActor.run { reponse(texte) }
+            } catch let echec as Transcription.Echec {
+              await MainActor.run {
+                reponse(FlutterError(code: echec.code, message: echec.message, details: nil))
+              }
+            } catch {
+              await MainActor.run {
+                reponse(FlutterError(
+                  code: "reconnaissance", message: error.localizedDescription, details: nil
+                ))
+              }
+            }
+          }
+        default:
+          reponse(FlutterMethodNotImplemented)
+        }
+      }
+
     // Réglages du temps d'un vocal (EnregistreurVocal). iOS n'en a qu'un à
     // faire lui-même : empêcher la veille, qui couperait l'enregistrement. Le
     // reste du canal (mises à jour, batterie, focus audio) est propre à

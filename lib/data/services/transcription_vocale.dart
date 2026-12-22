@@ -30,9 +30,11 @@ class TranscriptionVocale extends ChangeNotifier {
   Future<bool>? _disponible;
 
   /// L'appareil sait-il transcrire sans rien envoyer ? Android 13 et plus,
-  /// avec un reconnaisseur « sur l'appareil ».
+  /// avec un reconnaisseur « sur l'appareil » ; sur iPhone, la reconnaissance
+  /// d'Apple sur l'appareil (`Transcription.swift`), si l'utilisateur ne l'a
+  /// pas refusée.
   Future<bool> disponible() => _disponible ??= () async {
-        if (!estAndroid) return false;
+        if (!estAndroid && !estIOS) return false;
         try {
           return await _canal.invokeMethod<bool>('disponible') ?? false;
         } catch (_) {
@@ -89,5 +91,7 @@ String messageDEchec(String? code) => switch (code) {
       'indisponible' => 'Transcription indisponible sur cet appareil',
       'langue' =>
         'Le français se télécharge sur le téléphone, réessayez dans un moment',
+      'autorisation' =>
+        'Autorisez la reconnaissance vocale dans Réglages › Rempart',
       _ => 'Transcription impossible',
     };

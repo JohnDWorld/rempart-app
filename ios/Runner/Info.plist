@@ -12,6 +12,8 @@
 	<string>Pour prendre une photo ou filmer une vidéo à envoyer, choisir votre photo de profil ou celle d'un groupe, et scanner un code Rempart : celui d'un contact, ou celui affiché par un autre de vos appareils. Rempart n'utilise la caméra que lorsque vous le demandez.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Pour enregistrer un message vocal, et le son des vidéos que vous filmez. Rempart n'utilise le micro que pendant l'enregistrement.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Pour transcrire en texte un message vocal, quand vous le demandez. Malgré la mention générale d'Apple, Rempart n'utilise que la reconnaissance faite sur l'iPhone : le son de vos vocaux n'est envoyé nulle part.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
