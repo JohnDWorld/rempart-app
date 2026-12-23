@@ -7,10 +7,9 @@ import '../../../app/theme.dart';
 import '../../../core/plateforme.dart';
 import '../../../core/utils/nom_appareil.dart';
 import '../../../data/providers/providers.dart';
-import '../../../data/services/appairage_service.dart';
 import '../../../services/auth_service.dart';
 import '../../widgets/adaptive/adaptive.dart';
-import '../../widgets/settings/scanner_qr.dart';
+import '../../widgets/settings/connexion_appareil.dart';
 import '../../widgets/settings/verification_appareil.dart';
 
 /// Sessions Matrix ouvertes sur le compte, et de quoi les fermer.
@@ -122,38 +121,8 @@ class _AppareilsScreenState extends ConsumerState<AppareilsScreen> {
     );
   }
 
-  /// Ouvre une session sur un autre appareil, en scannant le code qu'il
-  /// affiche.
-  ///
-  /// La confirmation est demandée **après** le scan et avant tout appel : ce
-  /// geste ouvre une session sur le compte, il ne doit jamais partir d'un
-  /// cadrage involontaire de la caméra.
   Future<void> _connecterUnAppareil() async {
-    final contenu = await scannerTexteQr(
-      context,
-      titre: 'Connecter un appareil',
-      consigne: "Visez le code affiché par l'appareil à connecter.",
-      accepter: AppairageService.ressembleAUnCodeRempart,
-    );
-    if (contenu == null || !mounted) return;
-
-    final accepte = await showAdaptiveAlert<bool>(
-      context: context,
-      title: 'Ouvrir une session ?',
-      content: "Cet appareil pourra lire vos conversations, jusqu'à ce que "
-          'vous fermiez sa session depuis cet écran.',
-      cancelText: 'Annuler',
-      confirmText: 'Ouvrir la session',
-      isDestructive: true,
-    );
-    if (accepte != true || !mounted) return;
-
-    try {
-      await AppairageService().approuver(contenu);
-      if (mounted) _signaler("Session ouverte sur l'autre appareil.");
-    } catch (e) {
-      if (mounted) _signaler('Connexion refusée : $e', erreur: true);
-    }
+    await connecterUnAppareil(context);
     if (mounted) _recharger();
   }
 

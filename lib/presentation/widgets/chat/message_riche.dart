@@ -7,6 +7,8 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../data/services/appairage_service.dart';
+
 /// Rendu du `formatted_body` Matrix (sous-ensemble HTML).
 ///
 /// Le SDK aplatit ce HTML en texte brut : gras, citations et blocs de code
@@ -483,6 +485,9 @@ class _MessageRicheState extends State<MessageRiche> {
         if (href == null || href.isEmpty) {
           return _enfants(context, noeud, lien);
         }
+        if (AppairageService.estLienDeConnexion(href)) {
+          return _enfants(context, noeud, style);
+        }
         // Le reconnaisseur doit être porté par les spans qui contiennent
         // vraiment du texte. Posé sur un span qui n'a que des enfants, il ne
         // sert à rien : au clic, Flutter cherche le span sous le doigt avec
@@ -703,7 +708,8 @@ List<InlineSpan> spansAvecLiens({
       url = url.substring(0, url.length - 1);
       fin--;
     }
-    if (url.isEmpty) continue;
+    // Un code de connexion envoyé par message est un piège : texte simple.
+    if (url.isEmpty || AppairageService.estLienDeConnexion(url)) continue;
     if (m.start > curseur) {
       spans.add(TextSpan(text: texte.substring(curseur, m.start), style: style));
     }
@@ -821,6 +827,7 @@ bool lienOuvrable(String href) {
   if (uri == null || !schemasOuvrables.contains(uri.scheme.toLowerCase())) {
     return false;
   }
+  if (AppairageService.estLienDeConnexion(href)) return false;
   return uri.scheme.toLowerCase().startsWith('http')
       ? uri.host.isNotEmpty
       : uri.path.isNotEmpty;

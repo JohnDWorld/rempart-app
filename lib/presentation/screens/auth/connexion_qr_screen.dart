@@ -70,9 +70,9 @@ class _ConnexionQrScreenState extends State<ConnexionQrScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Sur un appareil où vous êtes déjà connecté, ouvrez '
+                  'Sur un téléphone où vous êtes déjà connecté, ouvrez '
                   '« Appareils connectés » puis « Connecter un appareil », et '
-                  'visez ce code.',
+                  'visez ce code. L’appareil photo (Android) y mène aussi.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium,
                 ),
@@ -99,11 +99,15 @@ class _ConnexionQrScreenState extends State<ConnexionQrScreen> {
                   )
                 else ...[
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(8),
                     // Fond clair imposé : un lecteur attend du sombre sur du
                     // clair, et un thème sombre rendrait le code illisible.
                     color: Colors.white,
-                    child: CodeQr(AppairageService.contenuQr(_appairage!)),
+                    child: CodeQr(
+                      AppairageService.contenuQr(_appairage!),
+                      taille: 290,
+                      avecLogo: true,
+                    ),
                   ),
                   const SizedBox(height: 20),
                   Row(

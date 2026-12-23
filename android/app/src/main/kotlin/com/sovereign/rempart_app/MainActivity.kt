@@ -73,6 +73,7 @@ class MainActivity : FlutterActivity() {
         // Lancee par « Partager » depuis une autre application : Flutter
         // viendra le chercher une fois demarre.
         Partage.retenir(intent)
+        oublierLeSecret(intent)
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val vue = findViewById<View>(FlutterActivity.FLUTTER_VIEW_ID) ?: return
@@ -102,7 +103,23 @@ class MainActivity : FlutterActivity() {
      * seconde copie de Rempart dans la tache de l'application qui partage :
      * deux moteurs Flutter, donc deux clients Matrix sur la meme base.
      */
+    /**
+     * Un lien de connexion lu par l'appareil photo n'apporte qu'une chose :
+     * « ouvre le scanner ». Son secret est retiré ici, avant que Flutter et
+     * ses greffons ne voient l'intention.
+     */
+    private fun oublierLeSecret(intent: Intent) {
+        val lien = intent.data ?: return
+        if (lien.host != "app.rempart-messenger.fr" ||
+            lien.path?.startsWith("/connecter") != true
+        ) {
+            return
+        }
+        intent.data = lien.buildUpon().fragment(null).clearQuery().build()
+    }
+
     override fun onNewIntent(intent: Intent) {
+        oublierLeSecret(intent)
         super.onNewIntent(intent)
         if (Partage.retenir(intent)) canalPartage?.invokeMethod("nouveau", null)
     }

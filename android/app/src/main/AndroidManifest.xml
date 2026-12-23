@@ -96,6 +96,12 @@
                     android:scheme="https"
                     android:host="app.rempart-messenger.fr"
                     android:pathPrefix="/contact/"/>
+                <!-- Le code de connexion d'un autre appareil, lu par
+                     l'appareil photo. -->
+                <data
+                    android:scheme="https"
+                    android:host="app.rempart-messenger.fr"
+                    android:pathPrefix="/connecter/"/>
             </intent-filter>
             <!-- Destination de « Partager » dans les autres applications :
                  photos, videos, fichiers, un ou plusieurs, et le texte (liens).

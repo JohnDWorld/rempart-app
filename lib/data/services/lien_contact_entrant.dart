@@ -5,9 +5,12 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/plateforme.dart';
 import '../../core/utils/nom_utilisateur.dart';
+import 'appairage_service.dart';
 
-/// Les liens de contact qui ouvrent Rempart
-/// (`https://app.rempart-messenger.fr/contact/<nom>`).
+/// Les liens qui ouvrent Rempart : un contact
+/// (`https://app.rempart-messenger.fr/contact/<nom>`) ou le code de connexion
+/// d'un autre appareil (`/connecter/`, lu par l'appareil photo), qui n'ouvre
+/// que le scanner : son contenu est jeté.
 ///
 /// Sur Android, le lien d'application vérifié les remet à l'application
 /// installée ; dans le navigateur, c'est l'adresse même de la page. Le nom
@@ -20,6 +23,10 @@ class LienContactEntrant {
   static final instance = LienContactEntrant._();
 
   final enAttente = ValueNotifier<String?>(null);
+
+  /// Un lien de connexion est arrivé : l'accueil ouvre le scanner. Le lien
+  /// lui-même n'est pas gardé.
+  final connexionEnAttente = ValueNotifier<bool>(false);
 
   String? _dernier;
   DateTime? _recuA;
@@ -46,20 +53,34 @@ class LienContactEntrant {
   }
 
   void _recevoir(String lien) {
+    // Approuver se fait depuis un téléphone, pas depuis la version web.
+    final connexion = !estWeb && AppairageService.estLienDeConnexion(lien);
+    final cle = connexion ? 'connexion' : lien;
     final maintenant = DateTime.now();
     // ponytail: le lien de lancement peut arriver par les deux chemins à la
     // fois ; le même lien à moins de deux secondes est un doublon. Un vrai
     // jeton de lancement s'imposerait si l'on voyait deux fiches d'affilée.
     final recuA = _recuA;
-    if (lien == _dernier &&
+    if (cle == _dernier &&
         recuA != null &&
         maintenant.difference(recuA) < const Duration(seconds: 2)) {
       return;
     }
-    _dernier = lien;
+    _dernier = cle;
     _recuA = maintenant;
+    if (connexion) {
+      connexionEnAttente.value = true;
+      return;
+    }
     final nom = nomDepuisLienContact(lien);
     if (nom != null) enAttente.value = nom;
+  }
+
+  /// Vrai si un lien de connexion attendait.
+  bool prendreConnexion() {
+    final attendait = connexionEnAttente.value;
+    connexionEnAttente.value = false;
+    return attendait;
   }
 
   /// Retire le nom en attente et le rend.

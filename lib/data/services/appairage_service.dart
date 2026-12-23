@@ -47,12 +47,53 @@ class AppairageService {
     );
   }
 
-  /// Contenu du QR : de quoi retrouver l'appairage, et lui seul.
-  static String contenuQr(Appairage appairage) => jsonEncode({
-        'v': 1,
-        'id': appairage.id,
-        's': secretEnTexte(appairage.secret),
-      });
+  static const _hote = 'app.rempart-messenger.fr';
+  static const _chemin = '/connecter/';
+
+  /// Contenu du QR : un lien, pour que l'appareil photo du téléphone ouvre
+  /// Rempart. Le secret est après le `#`, qu'aucun navigateur n'envoie au
+  /// serveur.
+  static String contenuQr(Appairage appairage) => Uri(
+        scheme: 'https',
+        host: _hote,
+        path: _chemin,
+        fragment: Uri(
+          queryParameters: {
+            'id': appairage.id,
+            's': secretEnTexte(appairage.secret),
+          },
+        ).query,
+      ).toString();
+
+  /// Une adresse qui mène à l'approbation d'un appareil, quel que soit ce
+  /// qui suit : elle ne se touche pas depuis une conversation.
+  static bool estLienDeConnexion(String adresse) {
+    final uri = Uri.tryParse(adresse.trim());
+    return uri != null &&
+        uri.host == _hote &&
+        uri.path.startsWith('/connecter');
+  }
+
+  /// L'appairage que porte [contenu], ou null si ce n'est pas un code de
+  /// connexion Rempart (un autre QR, un autre lien).
+  static ({String id, String secret})? lireCode(String contenu) {
+    final uri = Uri.tryParse(contenu.trim());
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host != _hote ||
+        uri.path != _chemin) {
+      return null;
+    }
+    try {
+      final champs = Uri.splitQueryString(uri.fragment);
+      final id = champs['id'] ?? '';
+      final secret = champs['s'] ?? '';
+      if (id.isEmpty || secret.isEmpty) return null;
+      return (id: id, secret: secret);
+    } on FormatException {
+      return null;
+    }
+  }
 
   /// Attend l'approbation, puis ouvre la session sur cet appareil.
   ///
@@ -100,7 +141,8 @@ class AppairageService {
   /// Le secret prouve que l'on a vu le code de ses yeux ; le jeton de session,
   /// que l'on est bien le propriétaire du compte. Les deux sont exigés.
   Future<void> approuver(String contenuQrScanne) async {
-    final donnees = jsonDecode(contenuQrScanne) as Map<String, dynamic>;
+    final code = lireCode(contenuQrScanne);
+    if (code == null) throw Exception("Ce n'est pas un code de connexion.");
     final jeton = Supabase.instance.client.auth.currentSession?.accessToken;
     if (jeton == null) throw Exception('Vous devez être connecté.');
 
@@ -111,27 +153,11 @@ class AppairageService {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $jeton',
           },
-          body: jsonEncode({'id': donnees['id'], 'secret': donnees['s']}),
+          body: jsonEncode({'id': code.id, 'secret': code.secret}),
         )
         .timeout(const Duration(seconds: 15));
     if (reponse.statusCode != 200) {
       throw Exception(reponse.body.isEmpty ? 'refus de la passerelle' : reponse.body);
-    }
-  }
-
-  /// Ce code vient-il bien de Rempart ?
-  ///
-  /// Écarte tout de suite les QR du monde extérieur, plutôt que de laisser la
-  /// passerelle répondre par une erreur incompréhensible.
-  static bool ressembleAUnCodeRempart(String contenu) {
-    try {
-      final donnees = jsonDecode(contenu);
-      return donnees is Map &&
-          donnees['v'] == 1 &&
-          donnees['id'] is String &&
-          donnees['s'] is String;
-    } catch (_) {
-      return false;
     }
   }
 }

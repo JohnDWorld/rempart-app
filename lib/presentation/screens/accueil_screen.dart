@@ -17,6 +17,7 @@ import '../../data/services/presentation.dart';
 import '../../data/services/update_service.dart';
 import '../widgets/common/invitation_nom_utilisateur.dart';
 import '../widgets/common/proposer_contact.dart';
+import '../widgets/settings/connexion_appareil.dart';
 import '../widgets/settings/mise_a_jour.dart';
 import 'chat/chat_screen.dart';
 import 'conversations/conversations_screen.dart';
@@ -64,12 +65,15 @@ class _AccueilScreenState extends State<AccueilScreen>
     PartageEntrant.instance.enAttente.addListener(_ouvrirPartage);
     // Un lien de contact attend de même : c'est ici qu'une session est sûre.
     LienContactEntrant.instance.enAttente.addListener(_ouvrirContact);
+    LienContactEntrant.instance.connexionEnAttente
+        .addListener(_ouvrirConnexion);
     // Et la conversation d'une notification qui a lancé l'application.
     NotificationService.instance.conversationEnAttente
         .addListener(_ouvrirConversation);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _ouvrirPartage();
       _ouvrirContact();
+      _ouvrirConnexion();
       _ouvrirConversation();
     });
   }
@@ -79,6 +83,8 @@ class _AccueilScreenState extends State<AccueilScreen>
     WidgetsBinding.instance.removeObserver(this);
     PartageEntrant.instance.enAttente.removeListener(_ouvrirPartage);
     LienContactEntrant.instance.enAttente.removeListener(_ouvrirContact);
+    LienContactEntrant.instance.connexionEnAttente
+        .removeListener(_ouvrirConnexion);
     NotificationService.instance.conversationEnAttente
         .removeListener(_ouvrirConversation);
     super.dispose();
@@ -115,6 +121,19 @@ class _AccueilScreenState extends State<AccueilScreen>
     if (!mounted || LienContactEntrant.instance.enAttente.value == null) return;
     final nom = LienContactEntrant.instance.prendre();
     if (nom != null) unawaited(proposerContact(context, nom));
+  }
+
+  bool _scanOuvert = false;
+
+  void _ouvrirConnexion() {
+    if (!mounted || !LienContactEntrant.instance.prendreConnexion()) return;
+    // Un second lien pendant le scan n'empile pas une seconde caméra.
+    if (_scanOuvert) return;
+    _scanOuvert = true;
+    unawaited(
+      connecterUnAppareil(context, depuisUnLien: true)
+          .whenComplete(() => _scanOuvert = false),
+    );
   }
 
   @override
