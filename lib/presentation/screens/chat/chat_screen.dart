@@ -24,7 +24,10 @@ import '../../../core/plateforme.dart';
 import '../../../core/telechargement.dart';
 import '../../../core/utils/activite.dart';
 import '../../../core/utils/brouillon.dart';
+import '../../../core/utils/fil_retenu.dart';
 import '../../../core/utils/groupe_album.dart';
+import '../../../core/utils/nom_utilisateur.dart';
+import '../../../core/utils/recherche_conversation.dart';
 import '../../../core/utils/reponse_bouton.dart';
 import '../../../data/models/bot.dart';
 import '../../../data/models/matrix_extensions.dart';
@@ -32,6 +35,7 @@ import '../../../data/models/user_bot.dart';
 import '../../../data/providers/emoji_jaime.dart';
 import '../../../data/providers/providers.dart';
 import '../../../data/services/brouillons.dart';
+import '../../../data/services/cache_medias.dart';
 import '../../../data/services/compression_image.dart';
 import '../../../data/services/compression_video.dart';
 import '../../../data/services/enregistreur_vocal.dart';
@@ -138,6 +142,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// saisie et la liste n'affiche plus que les messages correspondants.
   bool _isSearching = false;
   String _searchQuery = '';
+
+  /// Messages présents quand on a quitté le bas du fil, `null` tant qu'on y
+  /// est, et nombre de ceux retenus depuis (voir [filRetenu]).
+  Set<String>? _connus;
+  int _retenus = 0;
+
+  /// Messages chiffrés déjà retentés pendant la recherche en cours.
+  final _retentes = <String>{};
+
+  /// Vrai pendant que la recherche remonte l'historique, palier par palier.
+  bool _balayageEnCours = false;
+
+  /// Demande d'arrêt du balayage (bouton « Arrêter »), levée par « Reprendre ».
+  bool _balayageArrete = false;
 
   /// Message visé par le dernier saut depuis la recherche, mis en évidence le
   /// temps que l'œil le retrouve dans le fil.
@@ -299,10 +317,117 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _fermerRecherche() {
     _searchController.clear();
+    _balayageArrete = true;
+    _retentes.clear();
     setState(() {
       _isSearching = false;
       _searchQuery = '';
     });
+  }
+
+  /// Ce que la recherche a lu pour l'instant : tout, une partie, ou en cours.
+  ///
+  /// Une lecture interrompue par le réseau est « arrêtée » comme celle que
+  /// l'utilisateur stoppe : dans les deux cas il reste de l'historique.
+  EtatRecherche get _etatRecherche {
+    if (_balayageEnCours) return EtatRecherche.enCours;
+    // Fil pas encore ouvert : rien n'a été lu, surtout pas tout.
+    final timeline = _timeline;
+    return (timeline == null || timeline.canRequestHistory)
+        ? EtatRecherche.arretee
+        : EtatRecherche.complete;
+  }
+
+  /// Date du plus ancien message lu, `null` quand rien n'est chargé.
+  DateTime? get _plusAncienLu {
+    final events = _timeline?.events;
+    return (events == null || events.isEmpty)
+        ? null
+        : events.last.originServerTs;
+  }
+
+  /// Remonte la conversation par paliers tant que la recherche dure.
+  ///
+  /// Sans cela, la recherche ne voyait que les messages déjà chargés (50 à
+  /// l'ouverture, plus ce que le défilement avait tiré) et répondait « aucun
+  /// message » dès que le mot cherché était plus vieux que l'écran.
+  ///
+  /// Le déchiffrement reste sur l'appareil : on tire l'historique comme le
+  /// défilement le fait, et on filtre en local. La recherche serveur de
+  /// Matrix, elle, ne lit que les salons en clair.
+  void _relancerBalayage() {
+    _balayageArrete = false;
+    // Une boucle déjà en place reprend d'elle-même : en lancer une seconde
+    // ferait deux demandes d'historique en parallèle.
+    if (_balayageEnCours) return;
+    setState(() => _balayageEnCours = true);
+    unawaited(_balayer());
+  }
+
+  Future<void> _balayer() async {
+    while (mounted && _isSearching && !_balayageArrete) {
+      final timeline = _timeline;
+      if (timeline == null || !timeline.canRequestHistory) break;
+      // Un autre chargement est en route (défilement, saut vers un message
+      // cité) : on l'attend. Sans cela la recherche s'arrêtait là, ou tournait
+      // à vide sans jamais rendre la main au réseau.
+      if (_chargementHistorique || timeline.isRequestingHistory) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        continue;
+      }
+      // Un palier qui échoue (réseau) laisse la recherche « arrêtée », jamais
+      // « complète » : on ne doit pas conclure sur ce qu'on n'a pas lu.
+      if (!await _chargerPlusHistorique()) break;
+      if (!mounted) return;
+    }
+    await _reprendreIllisibles();
+    if (mounted) setState(() => _balayageEnCours = false);
+  }
+
+  /// Retente les messages restés chiffrés. Le SDK ne déchiffre pas de
+  /// lui-même ceux qu'il relit de la base, même quand la clé est arrivée depuis,
+  /// et un échec la demande à la sauvegarde. Quand elle arrive, le fil se
+  /// redessine et la recherche les reprend.
+  Future<void> _reprendreIllisibles() async {
+    final timeline = _timeline;
+    final chiffrement = timeline?.room.client.encryption;
+    if (timeline == null || chiffrement == null) return;
+    final restes = timeline.events
+        .where(
+          (e) =>
+              e.type == matrix.EventTypes.Encrypted &&
+              !e.redacted &&
+              _retentes.add(e.eventId),
+        )
+        .toList();
+    for (final reste in restes) {
+      final clair = await chiffrement.decryptRoomEvent(
+        reste,
+        store: true,
+        updateType: matrix.EventUpdateType.history,
+      );
+      if (!mounted) return;
+      if (clair.type == matrix.EventTypes.Encrypted) continue;
+      final i = timeline.events.indexWhere((e) => e.eventId == reste.eventId);
+      if (i < 0) continue;
+      timeline.events[i] = clair;
+    }
+  }
+
+  /// Messages lus de la conversation qu'on ne sait pas déchiffrer.
+  int get _illisibles => _messages()
+      .where((e) => e.type == matrix.EventTypes.Encrypted && !e.redacted)
+      .length;
+
+  /// Le texte cherché a changé : on lit l'historique, ou on cesse si le champ
+  /// est vide (la liste montre alors tout le fil).
+  void _surRecherche(String valeur) {
+    setState(() => _searchQuery = valeur);
+    if (valeur.trim().isEmpty) {
+      _balayageArrete = true;
+    } else {
+      _relancerBalayage();
+    }
   }
 
   /// Messages affichables de la conversation (hors événements système).
@@ -412,13 +537,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// `plaintextBody` (corps déchiffré, celui qu'affiche la bulle) : chercher
   /// dans `body` raterait tout message chiffré.
   List<matrix.Event> _filtrerRecherche(List<matrix.Event> events) {
-    final recherche = _searchQuery.trim().toLowerCase();
+    final recherche = pourRecherche(_searchQuery.trim());
     if (recherche.isEmpty) return events;
     // Chercher dans le texte réellement affiché : après une modification,
     // c'est le nouveau libellé que l'utilisateur a sous les yeux et donc
     // celui qu'il retape.
     return events
-        .where((e) => _texteAffiche(e).toLowerCase().contains(recherche))
+        .where((e) => pourRecherche(_texteAffiche(e)).contains(recherche))
         .toList();
   }
 
@@ -461,6 +586,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _sauterAId(String eventId) async {
     // L'index est celui du fil complet, pas de la liste filtrée.
     final index = _messages().indexWhere((e) => e.eventId == eventId);
+    _connus = null;
     _fermerRecherche();
     if (index < 0) return;
 
@@ -652,21 +778,83 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ),
     );
 
-    // Scroller vers le bas (liste inversée : le message le plus récent est
-    // l'index 0).
-    if (mounted && _itemScrollController.isAttached) {
-      if (animationsReduites(context)) {
-        _itemScrollController.jumpTo(index: 0);
-      } else {
-        unawaited(
-          _itemScrollController.scrollTo(
-            index: 0,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-          ),
-        );
-      }
+    unawaited(_revenirEnBas());
+  }
+
+  /// Libère les messages retenus et va au plus récent (liste inversée : c'est
+  /// l'index 0).
+  Future<void> _revenirEnBas() async {
+    if (!mounted) return;
+    setState(() => _connus = null);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_itemScrollController.isAttached) return;
+    if (animationsReduites(context)) {
+      _itemScrollController.jumpTo(index: 0);
+    } else {
+      await _itemScrollController.scrollTo(
+        index: 0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
     }
+  }
+
+  /// Quitter le bas du fil retient les messages à venir des autres ; y revenir
+  /// à la main les libère sans bouger ce qu'on lit : ils sont juste dessous.
+  void _retenirOuLiberer(Iterable<ItemPosition> positions) {
+    // 2 % de marge : un doigt posé ne suffit pas à quitter le bas.
+    final enBas = positions.isEmpty ||
+        positions.any((p) => p.index == 0 && p.itemLeadingEdge > -0.02);
+    if (!enBas) {
+      if (_connus == null) {
+        setState(() => _connus = {for (final e in _messages()) cleMedia(e)});
+      }
+      return;
+    }
+    final connus = _connus;
+    if (connus == null) return;
+    // Le message du bas, à retrouver une fois les retenus rendus au fil. Son
+    // rang se compte en bulles : un album n'en fait qu'une.
+    final tous = _messages();
+    final rang = _retenus == 0
+        ? 0
+        : grouperParAlbum(tous).indexWhere(
+            (groupe) => groupe.any((e) => connus.contains(cleMedia(e))),
+          );
+    setState(() => _connus = null);
+    if (rang <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _itemScrollController.isAttached) {
+        _itemScrollController.jumpTo(index: rang);
+      }
+    });
+  }
+
+  /// Le fil, et par-dessus le bouton qui ramène au dernier message quand on
+  /// s'en est éloigné, avec le nombre de ceux arrivés depuis.
+  Widget _avecRetourEnBas(Widget fil) {
+    final visible = !_isSearching && _connus != null;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        fil,
+        if (visible)
+          Positioned(
+            right: RempartTokens.espaceM,
+            bottom: RempartTokens.espaceS,
+            child: Badge(
+              isLabelVisible: _retenus > 0,
+              label: Text('$_retenus'),
+              child: FloatingActionButton.small(
+                heroTag: null,
+                tooltip: 'Aller au dernier message',
+                onPressed: () => unawaited(_revenirEnBas()),
+                child: const Icon(Icons.keyboard_arrow_down),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   /// Propose une source de pièce jointe, puis envoie le fichier retenu.
@@ -1948,8 +2136,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     final memoire = _timeline?.room
         .unsafeGetUserFromMemoryOrFallback(matrix.UserId(mxid))
-        .displayName;
-    if (memoire != null && memoire.isNotEmpty) return memoire;
+        .nomLisible;
+    if (memoire != null) return memoire;
 
     return 'ce contact';
   }
@@ -2105,6 +2293,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final positions = _itemPositionsListener.itemPositions.value;
     final auBas = positions.isEmpty || positions.any((p) => p.index == 0);
     if (auBas != _auBasDuFil) setState(() => _auBasDuFil = auBas);
+    if (!_isSearching) _retenirOuLiberer(positions);
     if (_isSearching || _chargementHistorique) return;
     if (positions.isEmpty) return;
     final plusAncienVisible = positions
@@ -2115,12 +2304,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
-  Future<void> _chargerPlusHistorique() async {
+  /// Rend vrai quand un palier d'historique est arrivé : le balayage de la
+  /// recherche s'arrête sur un échec au lieu de croire la conversation lue.
+  Future<bool> _chargerPlusHistorique() async {
     final timeline = _timeline;
     if (timeline == null ||
         _chargementHistorique ||
         !timeline.canRequestHistory) {
-      return;
+      return false;
     }
     setState(() => _chargementHistorique = true);
     try {
@@ -2128,8 +2319,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       debugPrint(
         'ChatScreen: historique chargé, events = ${timeline.events.length}',
       );
+      return true;
     } catch (e) {
       debugPrint("ChatScreen: erreur de chargement d'historique: $e");
+      return false;
     } finally {
       if (mounted) setState(() => _chargementHistorique = false);
     }
@@ -2154,7 +2347,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final messages = _messages();
 
     // En recherche, la liste ne montre que les messages correspondants.
-    final events = _isSearching ? _filtrerRecherche(messages) : messages;
+    final fil = filRetenu<matrix.Event>(
+      messages,
+      _connus,
+      cle: cleMedia,
+      dIci: partiDIci,
+    );
+    _retenus = messages.length - fil.length;
+    final events = _isSearching ? _filtrerRecherche(messages) : fil;
     // Les photos d'un même envoi se rassemblent en une bulle. Calculé ici, une
     // fois par construction du fil, et non dans chaque tuile : le groupe d'un
     // message dépend de ses voisins.
@@ -2209,13 +2409,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   children: [
                     // Liste des messages
                     Expanded(
-                      child: _timeline == null
+                      child: _avecRetourEnBas(_timeline == null
                           ? const Center(
                               child: CircularProgressIndicator.adaptive(),
                             )
                           : events.isEmpty
                           ? (_isSearching
-                                ? _buildAucunResultat(context)
+                                // Sous l'en-tête, qui couvrait l'icône sur un
+                                // petit écran clavier ouvert.
+                                ? Padding(
+                                    padding: EdgeInsets.only(
+                                      top: hauteurEntete,
+                                    ),
+                                    child: _buildAucunResultat(context),
+                                  )
                                 : _buildEmptyState(context))
                           // Panneau d'un agent déplié : le fil s'arrête sous
                           // lui, et le fond se voit derrière l'avatar. Un voile
@@ -2384,7 +2591,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               },
                             ),
                             ),
-                    ),
+                    )),
 
                     if (!_isSearching) _indicateurActivite(room),
 
@@ -2570,8 +2777,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                     controller: _searchController,
                                     autofocus: true,
                                     textInputAction: TextInputAction.search,
-                                    onChanged: (value) =>
-                                        setState(() => _searchQuery = value),
+                                    onChanged: _surRecherche,
                                     decoration: const InputDecoration(
                                       hintText: 'Rechercher dans la conversation',
                                       border: InputBorder.none,
@@ -2671,13 +2877,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     horizontal: RempartTokens.espaceS,
                   ),
                   child: _isSearching
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Text(
-                            _texteRecherche(events.length),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        )
+                      ? _bandeauRecherche(theme, events.length)
                       : EncryptionBanner(room: room, avecFond: false),
                 ),
               ),
@@ -2799,43 +2999,94 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  /// Bandeau de résultats affiché pendant une recherche dans la conversation.
-  String _texteRecherche(int nbResultats) {
-    final recherche = _searchQuery.trim();
-    final pluriel = nbResultats > 1 ? 's' : '';
-    return recherche.isEmpty
-        ? 'Tapez pour rechercher dans cette conversation'
-        : '$nbResultats message$pluriel trouvé$pluriel · '
-              'touchez pour afficher dans le fil';
+  /// Bandeau de recherche : ce qui est trouvé, jusqu'où on a lu, et de quoi
+  /// arrêter la lecture de l'historique (ou la reprendre).
+  Widget _bandeauRecherche(ThemeData theme, int nbResultats) {
+    final etat = _etatRecherche;
+    final arretable =
+        _searchQuery.trim().isNotEmpty && etat != EtatRecherche.complete;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              texteRecherche(
+                recherche: _searchQuery,
+                resultats: nbResultats,
+                etat: etat,
+                plusAncien: _plusAncienLu,
+                illisibles: _illisibles,
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          if (arretable)
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RempartTokens.espaceS,
+                ),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => etat == EtatRecherche.enCours
+                  ? setState(() => _balayageArrete = true)
+                  : _relancerBalayage(),
+              child: Text(
+                etat == EtatRecherche.enCours ? 'Arrêter' : 'Reprendre',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   /// Recherche sans résultat (à ne pas confondre avec une conversation vide).
+  ///
+  /// Tant que l'historique n'est pas lu jusqu'au bout, l'écran dit où en est
+  /// la lecture : conclure « aucun message » sur les 50 derniers serait faux.
   Widget _buildAucunResultat(BuildContext context) {
     final theme = Theme.of(context);
     final recherche = _searchQuery.trim();
+    final etat = _etatRecherche;
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.search_off, size: 64, color: theme.colorScheme.outline),
-          const SizedBox(height: 16),
-          Text(
-            recherche.isEmpty
-                ? 'Rechercher un message'
-                : 'Aucun message trouvé',
-            style: theme.textTheme.titleMedium,
-          ),
-          if (recherche.isNotEmpty) ...[
-            const SizedBox(height: 8),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.search_off, size: 64, color: theme.colorScheme.outline),
+            const SizedBox(height: 16),
             Text(
-              'Aucun message ne contient « $recherche »',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-              ),
+              recherche.isEmpty
+                  ? 'Rechercher un message'
+                  : titreAucunResultat(etat),
+              style: theme.textTheme.titleMedium,
             ),
+            if (recherche.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RempartTokens.espaceL,
+                ),
+                child: Text(
+                  detailAucunResultat(
+                    recherche: recherche,
+                    etat: etat,
+                    plusAncien: _plusAncienLu,
+                    illisibles: _illisibles,
+                  ),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -2912,7 +3163,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final contact = contactMxid == null
         ? null
         : ref.watch(contactProfileProvider(contactMxid)).value;
-    final title = contact?.name ?? room.displayName;
+    final title = titreDeConversation(ref, room);
     final contactSupprime = contact?.deleted ?? false;
     final brightness = Theme.of(context).brightness;
     final isDark = brightness == Brightness.dark;
@@ -3056,8 +3307,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   /// Ce que font les autres membres en ce moment, ou `null` : qui écrit ou
-  /// enregistre un vocal. L'enregistrement prime, c'est le plus parlant ; puis,
-  /// en tête-à-tête, ce que l'agent dit faire, plus précis que sa saisie.
+  /// enregistre un vocal. L'enregistrement prime, c'est le plus parlant ; puis
+  /// ce que les agents disent faire, plus précis que leur saisie.
   ({String libelle, bool enregistre})? _activite(matrix.Room room) {
     final enregistrent =
         ref.watch(enregistrentProvider(room.id)).value ?? const <String>[];
@@ -3065,11 +3316,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ref.watch(typingUsersProvider(room.id)).value ?? const <String>[];
     final enregistre = enregistrent.isNotEmpty;
     final contact = room.otherUserMxid;
-    final agent = enregistre || contact == null
-        ? null
-        : ref.watch(activiteAgentsProvider(room.id)).value?[contact];
-    if (agent != null) {
-      return (libelle: libelleActiviteAgent(agent), enregistre: false);
+    final agents = enregistre
+        ? const <String, ActiviteAgent>{}
+        : ref.watch(activiteAgentsProvider(room.id)).value ??
+            const <String, ActiviteAgent>{};
+    String nom(String id) => ref.watch(nomContactProvider(id)) ?? "Quelqu'un";
+    if (contact != null) {
+      final agent = agents[contact];
+      if (agent != null) {
+        return (libelle: libelleActiviteAgent(agent), enregistre: false);
+      }
+    } else if (agents.isNotEmpty) {
+      final parNom = [
+        for (final e in agents.entries) (nom: nom(e.key), activite: e.value),
+      ]..sort((a, b) => a.nom.compareTo(b.nom));
+      return (
+        libelle: libelleActiviteGroupe(
+          agents: parNom,
+          autres: [
+            for (final id in ecrivent)
+              if (!agents.containsKey(id)) nom(id),
+          ],
+        ),
+        enregistre: false,
+      );
     }
     final ids = enregistre ? enregistrent : ecrivent;
     if (ids.isEmpty) return null;
@@ -3078,10 +3348,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       enregistre: enregistre,
       libelle: libelleActivite(
         direct: room.otherUserMxid != null,
-        noms: [
-          for (final id in ids)
-            ref.watch(nomContactProvider(id)) ?? "Quelqu'un",
-        ],
+        noms: [for (final id in ids) nom(id)],
         enregistre: enregistre,
       ),
     );

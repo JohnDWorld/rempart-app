@@ -125,6 +125,12 @@ class MessageBubble extends ConsumerWidget {
     );
     final colorScheme = theme.colorScheme;
     final agent = _estUnAgent(ref);
+    // Jamais un identifiant : le membre, sinon son profil, sinon un mot neutre.
+    final nomExpediteur = isMine
+        ? ''
+        : event.nomLisibleDeLExpediteur ??
+            ref.watch(nomContactProvider(event.senderId)) ??
+            nomInconnu;
 
     // Contenu à rendre : le message d'origine avec ses éditions appliquées.
     // `event` reste la référence d'identité (eventId, horodatage, statut), car
@@ -168,7 +174,7 @@ class MessageBubble extends ConsumerWidget {
               if (!isMine && showAvatar)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: _buildSenderAvatar(context, agent: agent),
+                  child: _buildSenderAvatar(context, agent: agent, nom: nomExpediteur),
                 )
               else if (!isMine)
                 SizedBox(width: _tailleAvatar(agent: agent) + 8),
@@ -251,7 +257,7 @@ class MessageBubble extends ConsumerWidget {
                                     Padding(
                                       padding: const EdgeInsets.only(bottom: 2),
                                       child: Text(
-                                        event.senderDisplayName,
+                                        nomExpediteur,
                                         style: theme.textTheme.labelMedium
                                             ?.copyWith(
                                               color: _couleurExpediteur(
@@ -465,9 +471,13 @@ class MessageBubble extends ConsumerWidget {
   static double _tailleAvatar({required bool agent}) =>
       agent ? tailleAvatarAgent : 32;
 
-  Widget _buildSenderAvatar(BuildContext context, {required bool agent}) {
+  Widget _buildSenderAvatar(
+    BuildContext context, {
+    required bool agent,
+    required String nom,
+  }) {
     final avatar = UserAvatar(
-      name: event.senderDisplayName,
+      name: nom,
       mxc: event.senderAvatarUri,
       client: event.room.client,
       size: _tailleAvatar(agent: agent),

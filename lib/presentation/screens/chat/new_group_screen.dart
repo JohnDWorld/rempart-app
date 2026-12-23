@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/utils/nom_utilisateur.dart';
 import '../../../data/models/profile.dart';
 import '../../../data/models/user_bot.dart';
 import '../../../data/providers/providers.dart';
@@ -238,7 +239,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
   List<({String mxid, String nom, String detail})> _botsTrouves(
     List<UserBot> mesBots,
   ) {
-    final q = _query.toLowerCase();
+    final q = pourRecherche(_query);
     if (q.isEmpty) return const [];
     return [
       for (final bot in mesBots)
@@ -250,7 +251,7 @@ class _NewGroupScreenState extends ConsumerState<NewGroupScreen> {
     ]
         .where(
           (bot) =>
-              bot.nom.toLowerCase().contains(q) ||
+              pourRecherche(bot.nom).contains(q) ||
               bot.mxid.toLowerCase().contains(q),
         )
         .toList();

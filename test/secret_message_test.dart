@@ -9,6 +9,34 @@ void main() {
       expect(ressembleAUnSecret('483 920'), isTrue);
     });
 
+    test('un code envoyé seul reste masqué quel que soit son groupement', () {
+      for (final texte in [
+        '48 39 20',
+        '12-34-56',
+        '1234 56',
+        '12 34 56 78',
+        '1 2 3 4 5 6',
+        '48-39-20.',
+      ]) {
+        expect(ressembleAUnSecret(texte), isTrue, reason: texte);
+      }
+    });
+
+    test('une heure, une date, un montant ou une phrase restent lisibles', () {
+      for (final texte in [
+        '18h30',
+        '18:30',
+        '12 03 2026',
+        '2026 03 12',
+        '1 500 000',
+        '12 500',
+        'On sera 48 39 20 au total',
+        'Rappelle au 12-34-56 demain',
+      ]) {
+        expect(ressembleAUnSecret(texte), isFalse, reason: texte);
+      }
+    });
+
     test('reconnaît un code annoncé', () {
       expect(ressembleAUnSecret('Ton code de vérification est 4839'), isTrue);
       expect(ressembleAUnSecret('OTP: 928374'), isTrue);
@@ -20,6 +48,67 @@ void main() {
         ressembleAUnSecret('Mot de passe du compte : Tr0ub4dour'),
         isTrue,
       );
+    });
+
+    test('reconnaît un code annoncé et groupé en deux fois trois', () {
+      expect(ressembleAUnSecret('Votre code : 123 456'), isTrue);
+      expect(ressembleAUnSecret('123-456 est votre code'), isTrue);
+      expect(ressembleAUnSecret('Your code is 123 456'), isTrue);
+    });
+
+    test('reconnaît un mot de passe sans chiffre donné après deux-points', () {
+      expect(ressembleAUnSecret('mot de passe : Azerty!'), isTrue);
+      expect(ressembleAUnSecret('Wifi\nmdp: soleil\nBisous'), isTrue);
+      expect(
+        ressembleAUnSecret('mot de passe : je te le donne demain'),
+        isFalse,
+      );
+    });
+
+    test("un code postal ou un code de loi n'est pas un secret", () {
+      expect(ressembleAUnSecret('Mon code postal est 56100'), isFalse);
+      expect(ressembleAUnSecret('Le code civil de 1804'), isFalse);
+      expect(
+        ressembleAUnSecret('code postal 56100, code porte 4521'),
+        isTrue,
+      );
+    });
+
+    test("parler d'un mot de passe ne le masque pas", () {
+      for (final texte in [
+        "mot de passe : je l'ai oublié",
+        'le mot de passe est changé',
+        'Mot de passe : tu peux le réinitialiser',
+      ]) {
+        expect(ressembleAUnSecret(texte), isFalse, reason: texte);
+      }
+    });
+
+    test('numéros de téléphone, dates, prix et IBAN restent lisibles', () {
+      for (final texte in [
+        'Appelle-moi au 06 12 34 56 78',
+        '+33 6 12 34 56 78',
+        '0612345678',
+        'Pour le code, appelle le 0612345678',
+        'Rendez-vous le 12/03/2026',
+        '12-03-2026',
+        '2026-12-22',
+        "Confirmation pour le 12/03/2026, c'est noté",
+        '25 000',
+        'Ça coûte 1500 €',
+        'Confirmation : 12500 euros virés',
+        'Code promo : 15 000 € de remise',
+        'FR76 3000 6000 0112 3456 7890 189',
+        'Mon IBAN : FR7630006000011234567890189',
+      ]) {
+        expect(ressembleAUnSecret(texte), isFalse, reason: texte);
+      }
+    });
+
+    test("un code à côté d'une date ou d'un prix reste masqué", () {
+      expect(ressembleAUnSecret('Code 482913, valable le 12/03/2026'), isTrue);
+      expect(ressembleAUnSecret('code porte 4521 15 euros'), isTrue);
+      expect(ressembleAUnSecret('1234 5678'), isTrue);
     });
 
     test('laisse passer une conversation ordinaire', () {

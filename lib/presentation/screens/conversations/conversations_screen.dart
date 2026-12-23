@@ -9,6 +9,7 @@ import 'package:matrix/matrix.dart' as matrix;
 import '../../../app/theme.dart';
 import '../../../core/plateforme.dart';
 import '../../../core/utils/demandes.dart';
+import '../../../core/utils/nom_utilisateur.dart';
 import '../../../data/models/matrix_extensions.dart';
 import '../../../data/providers/mode_theme.dart';
 import '../../../data/providers/providers.dart';
@@ -528,12 +529,12 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
   /// Filtrage local : la liste tient en mémoire, et interroger le serveur
   /// pour chaque lettre tapée serait aussi lent qu'inutile.
   List<matrix.Room> _filtrer(List<matrix.Room> rooms) {
-    final q = _recherche.trim().toLowerCase();
+    final q = pourRecherche(_recherche.trim());
     if (q.isEmpty) return rooms;
     return rooms
         .where((room) =>
-            room.displayName.toLowerCase().contains(q) ||
-            room.lastMessageText.toLowerCase().contains(q))
+            pourRecherche(room.displayName).contains(q) ||
+            pourRecherche(room.lastMessageText).contains(q))
         .toList();
   }
 

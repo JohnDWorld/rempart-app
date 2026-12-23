@@ -76,14 +76,6 @@ abstract class AppConstants {
   /// Durée d'animation par défaut
   static const Duration animationDuration = Duration(milliseconds: 300);
 
-  /// Durée du splash screen
-  /// Durée minimale d'affichage du logo au démarrage.
-  ///
-  /// Ce n'est plus le temps d'attente : l'écran de démarrage attend l'amorçage
-  /// réel des services. Il ne reste qu'un plancher, pour que le logo ne
-  /// clignote pas quand tout est déjà chargé.
-  static const Duration splashDuration = Duration(milliseconds: 600);
-
   /// Longueur minimale du mot de passe.
   ///
   /// 10 et non 8 : le serveur ne voit plus qu'une dérivation lente du mot de

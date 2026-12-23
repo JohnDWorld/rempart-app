@@ -46,7 +46,7 @@ class ConversationTile extends ConsumerWidget {
         ? null
         : ref.watch(contactProfileProvider(contactMxid)).value;
     final deleted = contact?.deleted ?? false;
-    final title = contact?.name ?? room.displayName;
+    final title = titreDeConversation(ref, room);
     // Le compteur du serveur, tempéré par ce qu'on vient de lire : sans cela,
     // une conversation qu'on quitte à l'instant reste en gras jusqu'au sync
     // suivant, comme si l'ouverture n'avait pas compté.

@@ -139,6 +139,10 @@ const _accents = {
   'æ': 'ae',
 };
 
+/// La forme que comparent les recherches : ni majuscules ni accents, « resume »
+/// trouve « Résumé ».
+String pourRecherche(String texte) => sansAccents(texte.toLowerCase());
+
 /// Minuscules françaises sans accent ni ligature (« cœur » donne « coeur »).
 String sansAccents(String texte) =>
     texte.split('').map((c) => _accents[c] ?? c).join();

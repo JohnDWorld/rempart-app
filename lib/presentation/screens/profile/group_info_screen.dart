@@ -472,7 +472,10 @@ class _TuileMembre extends ConsumerWidget {
     // Même source de vérité que partout ailleurs : le nom Supabase prime sur le
     // nom Matrix, qui reste le repli des bots et des comptes distants.
     final contact = ref.watch(contactProfileProvider(membre.id)).value;
-    final nom = contact?.name ?? membre.calcDisplayname();
+    final nom = contact?.name ??
+        membre.nomLisible ??
+        ref.watch(nomContactProvider(membre.id)) ??
+        nomInconnu;
     final supprime = contact?.deleted ?? false;
 
     return AdaptiveListTile(

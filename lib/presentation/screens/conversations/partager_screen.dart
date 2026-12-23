@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart' as matrix;
 
 import '../../../app/theme.dart';
 import '../../../core/utils/canal_officiel.dart';
+import '../../../core/utils/nom_utilisateur.dart';
 import '../../../data/models/models.dart';
 import '../../../data/providers/providers.dart';
 import '../../../data/services/partage_entrant.dart';
@@ -45,14 +46,14 @@ class _PartagerScreenState extends ConsumerState<PartagerScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final q = _recherche.trim().toLowerCase();
+    final q = pourRecherche(_recherche.trim());
     final rooms = [
       for (final room in destinationsEnvoi<matrix.Room>(
         ref.watch(sortedRoomsProvider),
         estCanal: (r) => r.estCanalOfficiel,
         peutEcrire: (r) => r.peutEcrire,
       ))
-        if (q.isEmpty || nomAffichable(ref, room).toLowerCase().contains(q))
+        if (q.isEmpty || pourRecherche(nomAffichable(ref, room)).contains(q))
           room,
     ];
 

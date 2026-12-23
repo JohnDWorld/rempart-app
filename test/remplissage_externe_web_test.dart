@@ -27,14 +27,17 @@ void _remplirCommeUneExtension(web.HTMLInputElement champ, String valeur) {
 void main() {
   late List<String> identifiants;
   late List<String> motsDePasse;
+  late List<String> nouveaux;
   late void Function() arreter;
 
   setUp(() {
     identifiants = [];
     motsDePasse = [];
+    nouveaux = [];
     arreter = ecouterRemplissageExterne(
       surIdentifiant: identifiants.add,
       surMotDePasse: motsDePasse.add,
+      surNouveauMotDePasse: nouveaux.add,
     );
   });
 
@@ -51,6 +54,13 @@ void main() {
     expect(motsDePasse.last, 'factice');
   });
 
+  test('relaie un mot de passe engendré pour le nouveau champ', () {
+    _remplirCommeUneExtension(_champ('new-password'), 'engendre');
+
+    expect(nouveaux.last, 'engendre');
+    expect(motsDePasse, isEmpty);
+  });
+
   test('entend un champ que Flutter a retiré de la page entre-temps', () {
     // Le champ quitté, auquel l'extension rend le focus, est remplacé par un
     // neuf avant d'être rempli : l'ancien n'est plus dans la page.
@@ -64,12 +74,13 @@ void main() {
   });
 
   test('ignore les autres champs et se tait une fois arrêté', () {
-    _remplirCommeUneExtension(_champ('new-password'), 'nouveau');
+    _remplirCommeUneExtension(_champ('one-time-code'), '123456');
     final champ = _champ('username')..focus();
     arreter();
     _remplirCommeUneExtension(champ, 'trop tard');
 
     expect(identifiants, isEmpty);
     expect(motsDePasse, isEmpty);
+    expect(nouveaux, isEmpty);
   });
 }

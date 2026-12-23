@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/utils/nom_utilisateur.dart';
 import '../../../data/models/profile.dart';
 import '../../../data/models/user_bot.dart';
 import '../../../data/providers/providers.dart';
@@ -227,8 +228,8 @@ class _AddMembersScreenState extends ConsumerState<AddMembersScreen> {
                 detail: bot.description.isEmpty ? 'Votre bot' : bot.description,
               ),
           ].where((bot) {
-            final q = _query.toLowerCase();
-            return bot.nom.toLowerCase().contains(q) ||
+            final q = pourRecherche(_query);
+            return pourRecherche(bot.nom).contains(q) ||
                 bot.mxid.toLowerCase().contains(q);
           }).toList();
 

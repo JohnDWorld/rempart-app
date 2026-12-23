@@ -10,6 +10,7 @@ import '../../../core/mouvement.dart';
 import '../../../core/plateforme.dart';
 import '../../../core/utils/activite.dart';
 import '../../../core/utils/continuer_liste.dart';
+import '../../../core/utils/nom_utilisateur.dart';
 import '../../../data/models/bot.dart';
 import '../../../data/models/matrix_extensions.dart';
 import '../../../data/services/enregistreur_vocal.dart';
@@ -246,14 +247,16 @@ class _MessageInputState extends State<MessageInput> {
       if (_mentions.isNotEmpty) setState(() => _mentions = const []);
       return;
     }
-    final debut = (motif.group(1) ?? '').toLowerCase();
+    final debut = pourRecherche(motif.group(1) ?? '');
     final trouves = room
         .getParticipants()
         .where((membre) => membre.id != room.client.userID)
+        // Sans nom lisible, la mention écrirait un identifiant dans le champ.
+        .where((membre) => membre.nomLisible != null)
         .where(
           (membre) =>
               debut.isEmpty ||
-              membre.calcDisplayname().toLowerCase().contains(debut) ||
+              pourRecherche(membre.calcDisplayname()).contains(debut) ||
               membre.id.toLowerCase().contains(debut),
         )
         .take(5)

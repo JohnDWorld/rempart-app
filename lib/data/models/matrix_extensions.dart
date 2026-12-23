@@ -11,6 +11,9 @@ String? _extractLocalpart(String matrixId) {
   return null;
 }
 
+/// Ce qu'on écrit à la place d'un nom que rien ne donne.
+const nomInconnu = 'Contact inconnu';
+
 extension RoomHelpers on Room {
   /// Canal officiel de Rempart : le salon d'annonces de Synapse (« server
   /// notices »), une pièce par personne, étiquetée `m.server_notice`. Non
@@ -78,33 +81,39 @@ extension RoomHelpers on Room {
   /// Pour les DM, retourne le nom de l'autre participant
   ///
   /// Repli synchrone : nom explicite de room, sinon display name Matrix du
-  /// contact (renseigné pour les bots), sinon localpart. La résolution du nom
+  /// contact (renseigné pour les bots), sinon localpart d'un bot, sinon
+  /// [nomInconnu]. **Jamais un identifiant** : cette valeur est montrée telle
+  /// quelle tant que le profil n'a pas répondu (REMPART-81). La résolution du nom
   /// depuis le profil Supabase (source de vérité des noms) se fait côté UI via
   /// `roomDisplayNameProvider`.
   String get displayName {
     if (name.isNotEmpty) return name;
     final contactMxid = otherUserMxid;
     if (contactMxid != null) {
-      final memberName =
+      final membre =
           unsafeGetUserFromMemoryOrFallback(UserId(contactMxid)).displayName;
-      if (memberName != null && memberName.isNotEmpty) return memberName;
-      return _extractLocalpart(contactMxid) ?? contactMxid;
+      // Le nom du membre aussi est filtré : à l'inscription, Synapse pose
+      // d'office le localpart pour nom.
+      for (final nom in [membre, _extractLocalpart(contactMxid)]) {
+        if (nom != null &&
+            nom.isNotEmpty &&
+            !estUnIdentifiant(nom, contactMxid)) {
+          return nom;
+        }
+      }
+      return nomInconnu;
     }
     return 'Conversation';
   }
 
   /// Nom que la room sait donner d'elle-même, ou `null` si ce n'en est pas un.
   ///
-  /// [displayName] retombe sur le localpart du contact faute de mieux : c'est
-  /// commode pour trier ou tirer une initiale, illisible dès qu'on l'écrit
-  /// dans une phrase (« u_cac4cfdb367a40668f816e51487fb3bf conservera le
-  /// fil »). Ce getter écarte ce repli au lieu de le propager, et laisse
-  /// l'appelant choisir quoi dire à la place.
+  /// [displayName] rend [nomInconnu] faute de mieux : ce getter rend alors
+  /// `null`, pour que l'appelant essaie une autre source, ou le dise avec ses
+  /// mots (« ce contact conservera le fil »).
   String? get nomLisible {
     final nom = displayName;
-    final contactMxid = otherUserMxid;
-    if (contactMxid == null) return nom;
-    return estUnIdentifiant(nom, contactMxid) ? null : nom;
+    return nom == nomInconnu ? null : nom;
   }
 
   /// Obtient l'URL de l'avatar
@@ -158,8 +167,13 @@ extension RoomHelpers on Room {
 
   String _getMemberEventText(Event event) {
     final membership = event.content['membership'] as String?;
+    final mxid = event.stateKey ?? '';
+    final nom = event.content.tryGet<String>('displayname') ??
+        event.prevContent?.tryGet<String>('displayname') ??
+        _extractLocalpart(mxid) ??
+        '';
     final displayName =
-        _extractLocalpart(event.stateKey ?? '') ?? 'Utilisateur';
+        nom.isEmpty || estUnIdentifiant(nom, mxid) ? 'Quelqu’un' : nom;
 
     switch (membership) {
       case 'join':
@@ -263,11 +277,7 @@ extension EventHelpers on Event {
   /// chargé, ce qui est le cas courant au démarrage et dans un isolate qui
   /// vient de naître. Or « u_cac4cfdb367a... » sur un écran verrouillé ne dit
   /// rien à personne : mieux vaut ne rien nommer que nommer un identifiant.
-  String? get nomLisibleDeLExpediteur {
-    final nom = senderFromMemoryOrFallback.calcDisplayname();
-    if (nom.isEmpty) return null;
-    return estUnIdentifiant(nom, senderId) ? null : nom;
-  }
+  String? get nomLisibleDeLExpediteur => senderFromMemoryOrFallback.nomLisible;
 
   /// Obtient le texte à afficher
   String get displayText {
@@ -366,13 +376,6 @@ extension EventHelpers on Event {
     if (isImageMessage) return 'Photo';
     if (isVideoMessage) return 'Vidéo';
     return 'Fichier';
-  }
-
-  /// Obtient le nom d'affichage de l'expéditeur
-  String get senderDisplayName {
-    return room.unsafeGetUserFromMemoryOrFallback(senderId).displayName ??
-        _extractLocalpart(senderId) ??
-        senderId;
   }
 
   /// Obtient l'avatar de l'expéditeur
@@ -483,8 +486,11 @@ class MatrixFileInfo {
 
 /// Extensions pour User Matrix
 extension UserHelpers on User {
-  /// Nom d'affichage ou ID local
-  String get name => displayName ?? _extractLocalpart(id) ?? id;
+  /// Nom affiché du membre, ou `null` s'il ne reste qu'un identifiant.
+  String? get nomLisible {
+    final nom = calcDisplayname();
+    return nom.isEmpty || estUnIdentifiant(nom, id) ? null : nom;
+  }
 }
 
 /// Ordre de préférence entre deux tête-à-tête ouverts avec le même contact.

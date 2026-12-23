@@ -7,7 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/amorcage.dart';
 import '../../../app/theme.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/plateforme.dart';
 
 /// Écran de démarrage avec logo animé
@@ -18,55 +17,19 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _scaleAnimation;
-
+class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 1500),
-      vsync: this,
-    );
-
-    _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0, 0.5, curve: Curves.easeIn),
-      ),
-    );
-
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0, 0.5, curve: Curves.easeOut),
-      ),
-    );
-
-    // `initState` ne peut pas lire `MediaQuery` : on interroge la plateforme
-    // directement, qui est ce qu'il reflète.
-    if (WidgetsBinding
-        .instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
-      _controller.value = 1;
-    } else {
-      _controller.forward();
-    }
     _checkAuthAndNavigate();
   }
 
   Future<void> _checkAuthAndNavigate() async {
     // On attend l'amorçage réel des services, pas un minuteur : c'est lui qui
-    // détermine le moment où l'application est utilisable. Le délai ne sert
-    // plus qu'à éviter que le logo n'apparaisse et ne disparaisse aussitôt
-    // quand tout est déjà prêt.
-    await Future.wait([
-      Amorcage.futur,
-      Future<void>.delayed(AppConstants.splashDuration),
-    ]);
+    // détermine le moment où l'application est utilisable. Aucun plancher ni
+    // fondu d'entrée : avec 600 ms au moins, l'application attendait environ
+    // 440 ms après s'être préparée (REMPART-79).
+    await Amorcage.futur;
 
     if (!mounted) return;
 
@@ -78,12 +41,6 @@ class _SplashScreenState extends State<SplashScreen>
     } else {
       context.go('/login');
     }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
   }
 
   @override
@@ -102,85 +59,73 @@ class _SplashScreenState extends State<SplashScreen>
         ),
       ),
       child: Center(
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, child) {
-            return Opacity(
-              opacity: _fadeAnimation.value,
-              child: Transform.scale(
-                scale: _scaleAnimation.value,
-                child: child,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Logo
+            Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    blurRadius: 20,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
               ),
-            );
-          },
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Logo
-              Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      blurRadius: 20,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                padding: const EdgeInsets.all(16),
-                child: SvgPicture.asset(
-                  'assets/images/rempart-logo.svg',
-                ),
+              padding: const EdgeInsets.all(16),
+              child: SvgPicture.asset(
+                'assets/images/rempart-logo.svg',
               ),
+            ),
 
-              const SizedBox(height: 32),
+            const SizedBox(height: 32),
 
-              // Nom
-              const Text(
-                'Rempart',
-                style: TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  letterSpacing: 1.2,
-                ),
+            // Nom
+            const Text(
+              'Rempart',
+              style: TextStyle(
+                fontSize: 36,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+                letterSpacing: 1.2,
               ),
+            ),
 
-              const SizedBox(height: 8),
+            const SizedBox(height: 8),
 
-              // Tagline
-              Text(
-                'Messagerie souveraine',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Colors.white.withValues(alpha: 0.9),
-                  letterSpacing: 0.5,
-                ),
+            // Tagline
+            Text(
+              'Messagerie souveraine',
+              style: TextStyle(
+                fontSize: 16,
+                color: Colors.white.withValues(alpha: 0.9),
+                letterSpacing: 0.5,
               ),
+            ),
 
-              const SizedBox(height: 48),
+            const SizedBox(height: 48),
 
-              // Indicateur de chargement adaptatif
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: estIOS
-                    ? const CupertinoActivityIndicator(
-                        color: Colors.white,
-                      )
-                    : CircularProgressIndicator.adaptive(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          Colors.white.withValues(alpha: 0.8),
-                        ),
+            // Indicateur de chargement adaptatif
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: estIOS
+                  ? const CupertinoActivityIndicator(
+                      color: Colors.white,
+                    )
+                  : CircularProgressIndicator.adaptive(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        Colors.white.withValues(alpha: 0.8),
                       ),
-              ),
-            ],
-          ),
+                    ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/remplissage_externe.dart';
 import '../../../core/utils/regles_mot_de_passe.dart';
 import '../../../data/providers/providers.dart';
 import '../../../data/services/matrix_service.dart';
@@ -43,8 +45,28 @@ class _ChangerMotDePasseScreenState
 
   String? _erreur;
 
+  late final void Function() _arreterRemplissageExterne;
+
+  @override
+  void initState() {
+    super.initState();
+    _arreterRemplissageExterne = ecouterRemplissageExterne(
+      surMotDePasse: (valeur) => _remplir(_actuelController, valeur),
+      // Un mot de passe engendré vaut pour la saisie et sa confirmation.
+      surNouveauMotDePasse: (valeur) {
+        _remplir(_nouveauController, valeur);
+        _remplir(_confirmationController, valeur);
+      },
+    );
+  }
+
+  void _remplir(TextEditingController controleur, String valeur) {
+    if (controleur.text != valeur) controleur.text = valeur;
+  }
+
   @override
   void dispose() {
+    _arreterRemplissageExterne();
     _actuelController.dispose();
     _nouveauController.dispose();
     _confirmationController.dispose();
@@ -58,84 +80,90 @@ class _ChangerMotDePasseScreenState
     return AdaptiveScaffold(
       title: 'Changer le mot de passe',
       previousPageTitle: 'Paramètres',
-      body: ListView(
-        padding: const EdgeInsets.all(RempartTokens.espaceL),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(RempartTokens.espaceL),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(RempartTokens.rayonCarte),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.key, size: 20, color: theme.colorScheme.primary),
-                const SizedBox(width: RempartTokens.espaceM),
-                Expanded(
-                  child: Text(
-                    'Votre mot de passe déverrouille aussi vos clés de '
-                    'chiffrement. Elles seront re-chiffrées au passage, et une '
-                    'nouvelle clé de récupération vous sera montrée : '
-                    "l'ancienne ne fonctionnera plus.",
-                    style: theme.textTheme.bodySmall,
+      // Sans ce groupe, seul le champ au focus existe dans la page web, et un
+      // gestionnaire de mots de passe ne voit pas les autres. `cancel` : quitter
+      // l'écran ne propose pas d'enregistrer un mot de passe non changé.
+      body: AutofillGroup(
+        onDisposeAction: AutofillContextAction.cancel,
+        child: ListView(
+          padding: const EdgeInsets.all(RempartTokens.espaceL),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(RempartTokens.espaceL),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(RempartTokens.rayonCarte),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.key, size: 20, color: theme.colorScheme.primary),
+                  const SizedBox(width: RempartTokens.espaceM),
+                  Expanded(
+                    child: Text(
+                      'Votre mot de passe déverrouille aussi vos clés de '
+                      'chiffrement. Elles seront re-chiffrées au passage, et une '
+                      'nouvelle clé de récupération vous sera montrée : '
+                      "l'ancienne ne fonctionnera plus.",
+                      style: theme.textTheme.bodySmall,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: RempartTokens.espaceXl),
-          AdaptiveTextField(
-            controller: _actuelController,
-            label: 'Mot de passe actuel',
-            obscureText: true,
-            autofillHints: const [AutofillHints.password],
-            enabled: !_enCours,
-            textInputAction: TextInputAction.next,
-          ),
-          const SizedBox(height: RempartTokens.espaceL),
-          AdaptiveTextField(
-            controller: _nouveauController,
-            label: 'Nouveau mot de passe',
-            helperText: consigneMotDePasse,
-            obscureText: true,
-            autofillHints: const [AutofillHints.newPassword],
-            enabled: !_enCours,
-            textInputAction: TextInputAction.next,
-          ),
-          const SizedBox(height: RempartTokens.espaceL),
-          AdaptiveTextField(
-            controller: _confirmationController,
-            label: 'Confirmer le nouveau mot de passe',
-            obscureText: true,
-            autofillHints: const [AutofillHints.newPassword],
-            enabled: !_enCours,
-            onSubmitted: (_) => _enCours ? null : _changer(),
-          ),
-          if (_erreur != null) ...[
+            const SizedBox(height: RempartTokens.espaceXl),
+            AdaptiveTextField(
+              controller: _actuelController,
+              label: 'Mot de passe actuel',
+              obscureText: true,
+              autofillHints: const [AutofillHints.password],
+              enabled: !_enCours,
+              textInputAction: TextInputAction.next,
+            ),
             const SizedBox(height: RempartTokens.espaceL),
-            Text(
-              _erreur!,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.error),
+            AdaptiveTextField(
+              controller: _nouveauController,
+              label: 'Nouveau mot de passe',
+              helperText: consigneMotDePasse,
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              enabled: !_enCours,
+              textInputAction: TextInputAction.next,
             ),
-          ],
-          const SizedBox(height: RempartTokens.espaceXl),
-          AdaptiveButton(
-            onPressed: _enCours ? null : _changer,
-            isLoading: _enCours,
-            child: const Text('Changer le mot de passe'),
-          ),
-          if (_etape != null) ...[
-            const SizedBox(height: RempartTokens.espaceM),
-            Text(
-              _etape!,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(height: RempartTokens.espaceL),
+            AdaptiveTextField(
+              controller: _confirmationController,
+              label: 'Confirmer le nouveau mot de passe',
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              enabled: !_enCours,
+              onSubmitted: (_) => _enCours ? null : _changer(),
             ),
+            if (_erreur != null) ...[
+              const SizedBox(height: RempartTokens.espaceL),
+              Text(
+                _erreur!,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: RempartTokens.espaceXl),
+            AdaptiveButton(
+              onPressed: _enCours ? null : _changer,
+              isLoading: _enCours,
+              child: const Text('Changer le mot de passe'),
+            ),
+            if (_etape != null) ...[
+              const SizedBox(height: RempartTokens.espaceM),
+              Text(
+                _etape!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -215,6 +243,8 @@ class _ChangerMotDePasseScreenState
       setState(() => _etape = 'Enregistrement du nouveau mot de passe…');
       try {
         await auth.enregistrerMotDePasse(nouveaux);
+        // Propose au gestionnaire de mots de passe de retenir le nouveau.
+        TextInput.finishAutofillContext();
       } catch (e) {
         debugPrint('Mot de passe: changement Supabase échoué: $e');
         final cleApresRetour = await _revenirEnArriere(

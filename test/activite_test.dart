@@ -193,5 +193,25 @@ void main() {
       expect(libelleActiviteAgent(a(BoucleAvatar.travaille)), 'Travaille…');
       expect(libelleActiviteAgent(a(BoucleAvatar.parle)), 'Écrit…');
     });
+
+    test('dans un groupe, chaque agent par son nom, puis qui écrit', () {
+      ActiviteAgent a(BoucleAvatar etat, [String libelle = '']) =>
+          (etat: etat, libelle: libelle, ts: maintenant);
+      final kvasir = (
+        nom: 'Kvasir',
+        activite: a(BoucleAvatar.travaille, '🔎 Cherche sur le web'),
+      );
+      expect(
+        libelleActiviteGroupe(agents: [kvasir], autres: const []),
+        'Kvasir : 🔎 Cherche sur le web',
+      );
+      expect(
+        libelleActiviteGroupe(
+          agents: [kvasir, (nom: 'Heimdall', activite: a(BoucleAvatar.reflechit))],
+          autres: const ['Léa'],
+        ),
+        'Kvasir : 🔎 Cherche sur le web · Heimdall : Réfléchit… · Léa écrit...',
+      );
+    });
   });
 }

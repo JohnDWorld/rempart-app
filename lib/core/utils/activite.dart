@@ -130,6 +130,20 @@ String libelleActiviteAgent(ActiviteAgent activite) {
   };
 }
 
+/// Sous-titre d'un groupe où des agents disent ce qu'ils font : chacun par son
+/// nom (« Kvasir : 🔎 Cherche sur le web »), puis les [autres] qui écrivent.
+/// Un agent qui signale son activité écrit aussi : l'appelant l'écarte des
+/// [autres], sans quoi il serait nommé deux fois.
+String libelleActiviteGroupe({
+  required List<({String nom, ActiviteAgent activite})> agents,
+  required List<String> autres,
+}) =>
+    [
+      for (final a in agents) '${a.nom} : ${libelleActiviteAgent(a.activite)}',
+      if (autres.isNotEmpty)
+        libelleActivite(direct: false, noms: autres, enregistre: false),
+    ].join(' · ');
+
 /// Sous-titre de l'en-tête pendant qu'un ou plusieurs membres écrivent, ou
 /// enregistrent un vocal.
 ///

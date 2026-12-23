@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/remplissage_externe.dart';
 import '../../../core/utils/derivation_mot_de_passe.dart';
 import '../../../core/utils/regles_mot_de_passe.dart';
 import '../../../data/providers/providers.dart';
@@ -51,8 +53,27 @@ class _ReinitialiserMotDePasseScreenState
   String? _etape;
   String? _erreur;
 
+  late final void Function() _arreterRemplissageExterne;
+
+  @override
+  void initState() {
+    super.initState();
+    _arreterRemplissageExterne = ecouterRemplissageExterne(
+      // Un mot de passe engendré vaut pour la saisie et sa confirmation.
+      surNouveauMotDePasse: (valeur) {
+        _remplir(_nouveauController, valeur);
+        _remplir(_confirmationController, valeur);
+      },
+    );
+  }
+
+  void _remplir(TextEditingController controleur, String valeur) {
+    if (controleur.text != valeur) controleur.text = valeur;
+  }
+
   @override
   void dispose() {
+    _arreterRemplissageExterne();
     _nouveauController.dispose();
     _confirmationController.dispose();
     _cleController.dispose();
@@ -117,6 +138,8 @@ class _ReinitialiserMotDePasseScreenState
     try {
       nouveaux = await auth.deriver(nouveau);
       await auth.enregistrerMotDePasse(nouveaux);
+      // Propose au gestionnaire de mots de passe de retenir le nouveau.
+      TextInput.finishAutofillContext();
     } catch (e) {
       debugPrint('Réinitialisation : mot de passe refusé ($e)');
       _echouer(
@@ -194,77 +217,83 @@ class _ReinitialiserMotDePasseScreenState
 
     return AdaptiveScaffold(
       title: 'Nouveau mot de passe',
-      body: ListView(
-        padding: const EdgeInsets.all(RempartTokens.espaceL),
-        children: [
-          AdaptiveTextField(
-            controller: _nouveauController,
-            label: 'Nouveau mot de passe',
-            helperText: consigneMotDePasse,
-            obscureText: true,
-            autofillHints: const [AutofillHints.newPassword],
-            enabled: !_enCours,
-          ),
-          const SizedBox(height: RempartTokens.espaceM),
-          AdaptiveTextField(
-            controller: _confirmationController,
-            label: 'Confirmer le mot de passe',
-            obscureText: true,
-            autofillHints: const [AutofillHints.newPassword],
-            enabled: !_enCours,
-          ),
-          const SizedBox(height: RempartTokens.espaceXl),
-          Text('Vos anciens messages', style: theme.textTheme.titleSmall),
-          const SizedBox(height: RempartTokens.espaceS),
-          Text(
-            'Ils sont chiffrés avec des clés gardées dans un coffre que votre '
-            'ancien mot de passe ouvrait. Votre clé de récupération est le '
-            "second moyen de l'ouvrir.",
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: RempartTokens.espaceM),
-          AdaptiveTextField(
-            controller: _cleController,
-            label: 'Clé de récupération',
-            enabled: !_enCours && !_sansCle,
-          ),
-          const SizedBox(height: RempartTokens.espaceS),
-          AdaptiveSwitchListTile(
-            title: const Text("Je n'ai plus ma clé de récupération"),
-            subtitle: const Text(
-              'Vos conversations reviennent, mais les messages reçus avant '
-              "aujourd'hui seront perdus.",
+      // Sans ce groupe, seul le champ au focus existe dans la page web, et un
+      // gestionnaire de mots de passe ne voit pas les autres. `cancel` : quitter
+      // l'écran ne propose pas d'enregistrer un mot de passe non changé.
+      body: AutofillGroup(
+        onDisposeAction: AutofillContextAction.cancel,
+        child: ListView(
+          padding: const EdgeInsets.all(RempartTokens.espaceL),
+          children: [
+            AdaptiveTextField(
+              controller: _nouveauController,
+              label: 'Nouveau mot de passe',
+              helperText: consigneMotDePasse,
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              enabled: !_enCours,
             ),
-            value: _sansCle,
-            onChanged: _enCours
-                ? null
-                : (valeur) => setState(() {
-                      _sansCle = valeur;
-                      _erreur = null;
-                    }),
-          ),
-          if (_erreur != null) ...[
             const SizedBox(height: RempartTokens.espaceM),
-            Text(
-              _erreur!,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.error),
+            AdaptiveTextField(
+              controller: _confirmationController,
+              label: 'Confirmer le mot de passe',
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              enabled: !_enCours,
             ),
-          ],
-          const SizedBox(height: RempartTokens.espaceXl),
-          AdaptiveButton(
-            onPressed: _enCours ? null : _reinitialiser,
-            child: Text(_enCours ? 'Patientez…' : 'Valider'),
-          ),
-          if (_etape != null) ...[
-            const SizedBox(height: RempartTokens.espaceM),
+            const SizedBox(height: RempartTokens.espaceXl),
+            Text('Vos anciens messages', style: theme.textTheme.titleSmall),
+            const SizedBox(height: RempartTokens.espaceS),
             Text(
-              _etape!,
-              textAlign: TextAlign.center,
+              'Ils sont chiffrés avec des clés gardées dans un coffre que votre '
+              'ancien mot de passe ouvrait. Votre clé de récupération est le '
+              "second moyen de l'ouvrir.",
               style: theme.textTheme.bodySmall,
             ),
+            const SizedBox(height: RempartTokens.espaceM),
+            AdaptiveTextField(
+              controller: _cleController,
+              label: 'Clé de récupération',
+              enabled: !_enCours && !_sansCle,
+            ),
+            const SizedBox(height: RempartTokens.espaceS),
+            AdaptiveSwitchListTile(
+              title: const Text("Je n'ai plus ma clé de récupération"),
+              subtitle: const Text(
+                'Vos conversations reviennent, mais les messages reçus avant '
+                "aujourd'hui seront perdus.",
+              ),
+              value: _sansCle,
+              onChanged: _enCours
+                  ? null
+                  : (valeur) => setState(() {
+                        _sansCle = valeur;
+                        _erreur = null;
+                      }),
+            ),
+            if (_erreur != null) ...[
+              const SizedBox(height: RempartTokens.espaceM),
+              Text(
+                _erreur!,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: RempartTokens.espaceXl),
+            AdaptiveButton(
+              onPressed: _enCours ? null : _reinitialiser,
+              child: Text(_enCours ? 'Patientez…' : 'Valider'),
+            ),
+            if (_etape != null) ...[
+              const SizedBox(height: RempartTokens.espaceM),
+              Text(
+                _etape!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

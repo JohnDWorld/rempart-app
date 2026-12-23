@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../data/models/matrix_extensions.dart';
 import '../../../data/providers/providers.dart';
 import '../../widgets/adaptive/adaptive.dart';
 import '../../widgets/common/deleted_account_badge.dart';
@@ -35,9 +36,10 @@ class UserInfoScreen extends ConsumerWidget {
 
     final profilMatrix = ref.watch(matrixProfileProvider(mxid)).value;
 
+    final localpart = matrixService.getLocalpart(mxid);
     final nom = profil?.name ??
-        profilMatrix?.displayName ??
-        matrixService.getLocalpart(mxid);
+        ref.watch(nomContactProvider(mxid)) ??
+        (estUnIdentifiant(localpart, mxid) ? nomInconnu : localpart);
 
     return AdaptiveScaffold(
       title: 'Informations',

@@ -45,21 +45,54 @@ final _motAnnonce = RegExp(
 
 /// Forme d'un message qui ne serait qu'un code : des chiffres, des espaces ou
 /// des tirets pour les grouper, et rien d'autre qu'une ponctuation légère.
-final _formeCodeSeul = RegExp(r'^[\s]*[\d\s-]{5,12}[\s.!]*$');
+final _formeCodeSeul = RegExp(r'^[\d\s-]{5,12}[\s.!]*$');
+
+/// Ces chiffres seuls se lisent comme autre chose qu'un code : une date
+/// complète (« 12-03-2026 ») ou un montant à la française (« 25 000 »).
+final _dateOuMontant = RegExp(
+  r'^(?:\d{1,2}[ -]\d{1,2}[ -](?:19|20)\d{2}'
+  r'|(?:19|20)\d{2}[ -]\d{1,2}[ -]\d{1,2}'
+  r'|\d{1,2}(?: \d{3})+)[\s.!]*$',
+);
 
 /// [texte] n'est-il qu'un code à usage unique ?
 ///
 /// Cinq chiffres au minimum, et non quatre : « 2026 » est une année, et une
 /// conversation en est pleine. Huit au maximum : au-delà on tombe sur des
-/// numéros de téléphone ou de commande, qui n'ont rien de secret.
+/// numéros de téléphone ou de commande. Le groupement, lui, ne compte pas :
+/// un code se recopie aussi bien « 48 39 20 » que « 483920 ».
 bool _estUnCodeSeul(String texte) {
-  if (!_formeCodeSeul.hasMatch(texte)) return false;
+  if (!_formeCodeSeul.hasMatch(texte) || _dateOuMontant.hasMatch(texte)) {
+    return false;
+  }
   final chiffres = texte.replaceAll(RegExp(r'\D'), '').length;
   return chiffres >= 5 && chiffres <= 8;
 }
 
-/// Suite de 4 à 10 chiffres isolée dans la phrase (un code annoncé).
-final _suiteDeChiffres = RegExp(r'(?<!\d)\d{4,10}(?!\d)');
+/// Suite de 4 à 10 chiffres isolée dans la phrase (un code annoncé), ou deux
+/// groupes de trois (« 123 456 », « 123-456 », comme Google ou WhatsApp).
+final _suiteDeChiffres = RegExp(r'(?<!\d)(?:\d{4,10}|\d{3}[ -]\d{3})(?!\d)');
+
+/// Mot de passe donné après deux-points, même sans chiffre : un seul mot,
+/// jusqu'à la fin de la ligne, sans quoi « mot de passe : je te le donne
+/// demain » serait masqué.
+final _motDePasseDonne = RegExp(
+  r'(?<![a-z0-9])(?:mot de passe|mdp|password)\s*:[ \t]*\S{4,}[ \t]*$',
+  multiLine: true,
+);
+
+/// Ce qui porte des chiffres sans être un code, retiré avant de les chercher :
+/// une date, un numéro de téléphone français, un montant en euros.
+final _chiffresOrdinaires = RegExp(
+  r'(?<!\d)(?:'
+  r'\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}'
+  r'|(?:\+33[ .]?|0)[1-9](?:[ .-]?\d{2}){4}'
+  r'|(?:\d{1,3}(?:[ .]\d{3})+|\d+)(?:,\d+)? ?(?:€|euros?)'
+  r')(?!\d)',
+);
+
+/// Des « codes » qui n'en sont pas.
+final _codePublic = RegExp('code (?:postal|civil|de la route|du travail)');
 
 /// Jeton d'au moins 6 caractères mêlant lettre et chiffre : la forme d'un mot
 /// de passe tapé à la main.
@@ -72,11 +105,14 @@ bool ressembleAUnSecret(String texte) {
 
   if (_estUnCodeSeul(brut)) return true;
 
-  final normalise = _sansAccents(brut.toLowerCase());
+  final normalise =
+      _sansAccents(brut.toLowerCase()).replaceAll(_codePublic, '');
+  if (_motDePasseDonne.hasMatch(normalise)) return true;
   if (!_motAnnonce.hasMatch(normalise)) return false;
 
-  return _suiteDeChiffres.hasMatch(normalise) ||
-      _jetonMixte.hasMatch(normalise);
+  final sansDates = normalise.replaceAll(_chiffresOrdinaires, ' ');
+  return _suiteDeChiffres.hasMatch(sansDates) ||
+      _jetonMixte.hasMatch(sansDates);
 }
 
 /// Réduit les accents français, pour que la recherche de mots-clés n'ait pas à

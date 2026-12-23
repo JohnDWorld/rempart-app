@@ -3,7 +3,7 @@ import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
 /// Relaie ce qu'un gestionnaire de mots de passe en extension (Proton Pass,
-/// Bitwarden...) écrit dans les champs de connexion.
+/// Bitwarden...) écrit dans les champs de connexion et de mot de passe.
 ///
 /// Flutter web (3.50) ne l'entend pas : le menu de l'extension prend le focus,
 /// le moteur ferme alors la saisie et cesse d'écouter les champs, et la valeur
@@ -14,8 +14,9 @@ import 'package:web/web.dart' as web;
 /// réécrire le texte à chaque touche déplacerait le curseur.
 /// Rend de quoi arrêter l'écoute.
 void Function() ecouterRemplissageExterne({
-  required void Function(String valeur) surIdentifiant,
-  required void Function(String valeur) surMotDePasse,
+  void Function(String valeur)? surIdentifiant,
+  void Function(String valeur)? surMotDePasse,
+  void Function(String valeur)? surNouveauMotDePasse,
 }) {
   var actif = true;
   final relais = ((web.Event e) {
@@ -24,9 +25,11 @@ void Function() ecouterRemplissageExterne({
     final champ = cible! as web.HTMLInputElement;
     switch (champ.autocomplete) {
       case 'username' || 'email':
-        surIdentifiant(champ.value);
+        surIdentifiant?.call(champ.value);
       case 'current-password':
-        surMotDePasse(champ.value);
+        surMotDePasse?.call(champ.value);
+      case 'new-password':
+        surNouveauMotDePasse?.call(champ.value);
     }
   }).toJS;
   // Quand l'extension rend le focus au champ qu'on vient de quitter, Flutter

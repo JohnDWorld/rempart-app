@@ -403,6 +403,19 @@ String nomAffichable(WidgetRef ref, matrix.Room room) {
       'ce contact';
 }
 
+/// Titre d'une conversation à l'écran, qui suit les profils à leur arrivée.
+///
+/// Profil Supabase, puis ce que la room sait, puis le profil Matrix (le seul
+/// nom d'un bot dont l'état de membre n'est pas chargé).
+String titreDeConversation(WidgetRef ref, matrix.Room room) {
+  final mxid = room.otherUserMxid;
+  if (mxid == null) return room.displayName;
+  return ref.watch(contactProfileProvider(mxid)).value?.name ??
+      room.nomLisible ??
+      ref.watch(nomContactProvider(mxid)) ??
+      room.displayName;
+}
+
 /// Nom d'une personne, ou `null` si aucune source ne le donne.
 ///
 /// Profil Supabase d'abord (référence des noms du projet), profil Matrix
@@ -417,7 +430,11 @@ final nomContactProvider = Provider.family<String?, String>((ref, mxid) {
   if (supabase != null && supabase.isNotEmpty) return supabase;
 
   final matrixNom = ref.watch(matrixProfileProvider(mxid)).value?.displayName;
-  if (matrixNom != null && matrixNom.isNotEmpty) return matrixNom;
+  if (matrixNom != null &&
+      matrixNom.isNotEmpty &&
+      !estUnIdentifiant(matrixNom, mxid)) {
+    return matrixNom;
+  }
 
   return null;
 });
