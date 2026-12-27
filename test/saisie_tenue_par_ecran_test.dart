@@ -45,6 +45,18 @@ void main() {
     expect(find.byTooltip('Message vocal'), findsOneWidget);
   });
 
+  testWidgets("remplie par l'écran, la barre propose d'envoyer", (t) async {
+    // Le texte d'un envoi manqué revient sans que personne ne le tape.
+    final saisie = TextEditingController();
+    addTearDown(saisie.dispose);
+    await poser(t, saisie);
+
+    saisie.text = 'Rendu après un envoi manqué';
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Envoyer'), findsOneWidget);
+    expect(find.byTooltip('Message vocal'), findsNothing);
+  });
+
   testWidgets("la barre qui disparaît laisse le texte à l'écran", (t) async {
     // La barre est retirée pendant une recherche : le texte doit l'attendre.
     final saisie = TextEditingController(text: 'Brouillon');

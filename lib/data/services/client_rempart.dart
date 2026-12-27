@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
+
+import 'base_rempart.dart';
 
 /// Le chiffrement de bout en bout ne tourne pas sur cet appareil.
 ///
@@ -74,6 +78,73 @@ class ClientRempart extends Client {
   /// sont écartées.
   final Set<String> annules = {};
 
+  /// Transactions que le serveur a acceptées : une erreur levée ensuite (base
+  /// en panne) ne doit pas faire rendre leur texte à la saisie.
+  final Set<String> partis = {};
+
+  /// Transactions dont l'écho est écrit sur le disque. Une écriture figée ne
+  /// lève rien : c'est à leur absence qu'on la voit.
+  final Set<String> ecrits = {};
+
+  /// Le tour pris dans la file d'envoi du salon par chaque transaction.
+  final _tours = <String, (Room, Completer<Object?>)>{};
+
+  /// Le SDK (21.0.0, et sa branche principale au 25/12/2026) ne libère pas son
+  /// tour quand l'écriture qui suit l'envoi, ou le refus, lève : les messages
+  /// suivants du salon attendaient jusqu'au redémarrage. Libéré ici à sa
+  /// place ; l'erreur remonte ensuite, le SDK ne reprendra pas la main.
+  void _apresEcriture(String txid, bool ecrite) {
+    final pris = _tours.remove(txid);
+    if (ecrite) {
+      ecrits.add(txid);
+      return;
+    }
+    if (pris == null) return; // Rien n'était parti : aucun tour pris.
+    final (salon, tour) = pris;
+    // La file n'est publique que « pour les tests » : le SDK n'a pas d'autre
+    // porte.
+    // ignore: invalid_use_of_visible_for_testing_member
+    if (salon.sendingQueue.remove(tour)) {
+      salon.sendingQueueEventsByTxId.remove(txid);
+      tour.complete();
+    }
+  }
+
+  /// Un message dont l'envoi a levé et dont le texte est rendu à la saisie :
+  /// plus rien ne doit le renvoyer, et sa bulle s'en va.
+  Future<void> abandonner(Room salon, String txid) async {
+    annules.add(txid);
+    final bulle = Event(
+      type: EventTypes.Message,
+      content: {},
+      room: salon,
+      eventId: EventId(txid),
+      senderId: userID!,
+      originServerTs: DateTime.now(),
+      status: EventStatus.error,
+    );
+    try {
+      await bulle.cancelSend();
+    } catch (_) {
+      // La base est peut-être justement en panne : la bulle part quand même.
+      onCancelSendEvent.add(bulle.eventId);
+    }
+  }
+
+  /// Quand la base a été vidée pour la dernière fois (déconnexion, retrait).
+  int _videeLe = 0;
+
+  /// Ce message ne doit plus partir : supprimé avant son envoi, ou écrit avant
+  /// la dernière déconnexion. La boucle d'envoi du SDK survit à celle-ci et
+  /// retente une semaine : au compte suivant, sur le même client, le message
+  /// partait sous son nom, ou faisait apparaître chez lui le salon et le texte
+  /// du précédent. L'instant d'écriture se lit dans la transaction.
+  bool estAnnule(Object? txid) {
+    if (annules.contains(txid)) return true;
+    final ecritLe = int.tryParse('$txid'.split('-').last);
+    return ecritLe != null && ecritLe <= _videeLe;
+  }
+
   /// Le serveur a refusé le jeton, deux fois : cet appareil a été retiré.
   /// Vrai dès avant que la base soit vidée, pour que rien ne rouvre une
   /// session entre-temps ; l'application le remet à faux une fois déconnectée.
@@ -106,6 +177,7 @@ class ClientRempart extends Client {
       retiree = true;
     }
     if (retiree) sessionRetiree = true;
+    _videeLe = DateTime.now().millisecondsSinceEpoch;
     await super.clear(reason: reason);
     if (retiree) surSessionRetiree?.call();
   }
@@ -135,13 +207,19 @@ class ClientRempart extends Client {
     String txnId,
     Map<String, Object?> body,
   ) async {
-    if (annules.contains(txnId)) throw EnvoiAnnule();
+    if (estAnnule(txnId)) throw EnvoiAnnule();
     final salon = getRoomById(roomId);
     if (!envoiAdmis(salonChiffre: salon?.encrypted ?? false, type: eventType)) {
       Logs().e('Envoi en clair refusé dans un salon chiffré ($eventType)');
       throw ChiffrementIndisponible();
     }
-    return super.sendMessage(roomId, eventType, txnId, body);
+    // Seul le premier de la file envoie : ce tour est celui de [txnId].
+    // ignore: invalid_use_of_visible_for_testing_member
+    final tour = salon?.sendingQueue.firstOrNull;
+    if (salon != null && tour != null) _tours[txnId] = (salon, tour);
+    final id = await super.sendMessage(roomId, eventType, txnId, body);
+    partis.add(txnId);
+    return id;
   }
 
   /// Les fausses synchronisations du SDK (écho d'un envoi, échec, succès)
@@ -149,14 +227,25 @@ class ClientRempart extends Client {
   /// La vraie synchronisation, elle, ne passe pas par cette méthode.
   @override
   Future<void> handleSync(SyncUpdate sync, {Direction? direction}) async {
-    if (annules.isNotEmpty) {
+    // La fausse synchronisation d'un envoi n'a pas de `nextBatch`.
+    if (sync.nextBatch.isEmpty) {
+      for (final salon in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
+        for (final m in salon.timeline?.events ?? <MatrixEvent>[]) {
+          final txid = m.unsigned?['transaction_id'];
+          if (txid is String) {
+            apresLEcriture((ecrite) => _apresEcriture(txid, ecrite));
+          }
+        }
+      }
+    }
+    if (annules.isNotEmpty || _videeLe > 0) {
       final messages = [
         for (final salon in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[])
           ...?salon.timeline?.events,
       ];
       if (messages.isNotEmpty &&
           messages.every(
-            (m) => annules.contains(m.unsigned?['transaction_id']),
+            (m) => estAnnule(m.unsigned?['transaction_id']),
           )) {
         return;
       }

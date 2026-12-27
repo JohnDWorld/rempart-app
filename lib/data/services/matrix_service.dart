@@ -20,6 +20,8 @@ import '../../core/utils/reponse_bouton.dart';
 import '../models/matrix_extensions.dart';
 import 'analyse_video.dart';
 import 'base_rempart.dart';
+import 'changer_de_cle.dart';
+import 'cle_a_noter.dart';
 import 'client_rempart.dart';
 import 'compression_image.dart';
 import 'contenu_media.dart';
@@ -107,7 +109,8 @@ class MatrixService {
     // documentation).
     final MatrixSdkDatabase matrixDb;
     if (estWeb) {
-      matrixDb = await MatrixSdkDatabase.init(MatrixConstants.applicationName);
+      matrixDb = BaseRempartWeb(MatrixConstants.applicationName);
+      await matrixDb.open();
     } else {
       final dossier = await _getDatabasePath();
       matrixDb = BaseRempart(
@@ -667,10 +670,30 @@ class MatrixService {
       passphraseCible: passphrase,
       matrixPassword: matrixPassword,
       reutiliserSsss: true,
-      // Le login ne doit pas rester suspendu à cette mise en place : passé ce
-      // délai on rend la main sans clé plutôt que de bloquer l'écran.
-      surTimeout: () => null,
+      // Large : la mise en place tourne en tâche de fond, personne ne l'attend
+      // à l'écran. Rendre la main au bout de 45 s perdait la clé de
+      // récupération d'un coffre qui finissait de se créer (REMPART-102).
+      delai: const Duration(minutes: 5),
+      // Coupée en route, la suite se reprend ; la clé, elle, ne se remontre pas.
+      cleMalgreLEchec: true,
     );
+  }
+
+  /// Le coffre de clés du compte est-il monté en entier ? Null tant qu'on ne le
+  /// sait pas : pas de session, ou données du compte pas encore arrivées.
+  bool? get coffrePret {
+    final client = _client;
+    final encryption = client?.encryption;
+    if (client == null ||
+        encryption == null ||
+        !encryption.enabled ||
+        !client.isLogged() ||
+        client.accountData.isEmpty) {
+      return null;
+    }
+    return encryption.ssss.defaultKeyId != null &&
+        encryption.crossSigning.enabled &&
+        encryption.keyManager.enabled;
   }
 
   /// Le coffre de clés s'ouvre-t-il avec [phrase] ? Ne modifie rien.
@@ -709,13 +732,7 @@ class MatrixService {
     String nouvelle,
     String matrixPassword,
   ) {
-    return _bootstrapE2e(
-      passphraseOuverture: ancienne,
-      passphraseCible: nouvelle,
-      matrixPassword: matrixPassword,
-      reutiliserSsss: false,
-      delai: const Duration(seconds: 90),
-    );
+    return _rechiffrer(ancienne, nouvelle, matrixPassword);
   }
 
   /// Rouvre le coffre avec la **clé de récupération** (ou l'ancien mot de
@@ -731,13 +748,7 @@ class MatrixService {
     String nouveau,
     String matrixPassword,
   ) {
-    return _bootstrapE2e(
-      passphraseOuverture: cleOuPhrase,
-      passphraseCible: nouveau,
-      matrixPassword: matrixPassword,
-      reutiliserSsss: false,
-      delai: const Duration(seconds: 90),
-    );
+    return _rechiffrer(cleOuPhrase, nouveau, matrixPassword);
   }
 
   /// Repart d'un coffre neuf, l'ancien étant définitivement fermé.
@@ -761,6 +772,47 @@ class MatrixService {
     );
   }
 
+  /// Referme le coffre sur [cible], tirée en une clé neuve, et rend sa clé de
+  /// récupération.
+  Future<String?> _rechiffrer(
+    String ouverture,
+    String cible,
+    String matrixPassword,
+  ) async {
+    const delai = Duration(seconds: 90);
+    final encryption = _client?.encryption;
+    // Pas encore de coffre : rien à perdre, le SDK le crée.
+    if (encryption == null || encryption.ssss.defaultKeyId == null) {
+      return _bootstrapE2e(
+        passphraseOuverture: ouverture,
+        passphraseCible: cible,
+        matrixPassword: matrixPassword,
+        reutiliserSsss: false,
+        delai: delai,
+      );
+    }
+    final cle = await changerDeCle(
+      encryption.ssss,
+      ouverture,
+      cible,
+      delai,
+      avantBascule: () => CleANoter.marquer(currentUserId),
+    );
+    // Complète ce qui manquerait au coffre et signe cet appareil. La clé a
+    // changé : un échec ici ne doit pas empêcher de la montrer.
+    try {
+      await _bootstrapE2e(
+        passphraseOuverture: cible,
+        passphraseCible: cible,
+        matrixPassword: matrixPassword,
+        reutiliserSsss: true,
+      );
+    } catch (e) {
+      debugPrint('E2E: coffre re-chiffré, suite à reprendre: $e');
+    }
+    return cle;
+  }
+
   /// Déroule un bootstrap E2E et rend la clé de récupération si une nouvelle
   /// clé SSSS a été créée.
   ///
@@ -771,16 +823,16 @@ class MatrixService {
   /// ce qui pousse le SDK à migrer les secrets vers une clé neuve
   /// (`migrateSecretsToKey`) plutôt qu'à rouvrir l'ancienne.
   ///
-  /// Sans [surTimeout], un dépassement de [delai] lève ; avec, sa valeur est
-  /// rendue à la place.
+  /// Un dépassement de [delai] lève. Avec [cleMalgreLEchec], un échec après la
+  /// création du coffre rend quand même sa clé de récupération.
   Future<String?> _bootstrapE2e({
     required String passphraseOuverture,
     required String passphraseCible,
     required String matrixPassword,
     required bool reutiliserSsss,
     Duration delai = const Duration(seconds: 45),
-    String? Function()? surTimeout,
     bool toutEffacer = false,
+    bool cleMalgreLEchec = false,
   }) async {
     final client = _client;
     final encryption = client?.encryption;
@@ -788,7 +840,8 @@ class MatrixService {
     final crossSigning = encryption.crossSigning;
 
     final completer = Completer<String?>();
-    var createdNewSsss = false;
+    String? cleCreee;
+    String? idCree;
 
     // Répondre à l'UIA (ré-auth) déclenchée par l'upload des clés cross-signing,
     // avec le mot de passe Matrix du compte.
@@ -836,8 +889,10 @@ class MatrixService {
                 .unlock(keyOrPassphrase: passphraseOuverture);
             await bootstrap.openExistingSsss();
           } else if (state == BootstrapState.askNewSsss) {
-            createdNewSsss = true;
             await bootstrap.newSsss(passphraseCible);
+            cleCreee = bootstrap.newSsssKey?.recoveryKey;
+            await CleANoter.marquer(client.userID);
+            idCree = bootstrap.newSsssKey?.keyId;
           } else if (state == BootstrapState.askWipeCrossSigning) {
             await bootstrap.wipeCrossSigning(toutEffacer);
           } else if (state == BootstrapState.askSetupCrossSigning) {
@@ -852,9 +907,7 @@ class MatrixService {
             await bootstrap.askSetupOnlineKeyBackup(true);
           } else if (state == BootstrapState.done) {
             if (!completer.isCompleted) {
-              completer.complete(
-                createdNewSsss ? bootstrap.newSsssKey?.recoveryKey : null,
-              );
+              completer.complete(cleCreee);
             }
           } else if (state == BootstrapState.error) {
             if (!completer.isCompleted) {
@@ -868,9 +921,7 @@ class MatrixService {
     );
 
     try {
-      final recoveryKey = surTimeout == null
-          ? await completer.future.timeout(delai)
-          : await completer.future.timeout(delai, onTimeout: surTimeout);
+      final recoveryKey = await completer.future.timeout(delai);
 
       // Auto-vérifier cet appareil via le cross-signing.
       try {
@@ -881,6 +932,16 @@ class MatrixService {
         debugPrint('Matrix: self-sign échoué: $e');
       }
       return recoveryKey;
+    } catch (e) {
+      // Le SDK ne met la clé par défaut qu'après l'avoir créée : avant cela,
+      // elle n'ouvre rien.
+      if (!cleMalgreLEchec ||
+          cleCreee == null ||
+          encryption.ssss.defaultKeyId != idCree) {
+        rethrow;
+      }
+      debugPrint('E2E: mise en place interrompue, clé gardée: $e');
+      return cleCreee;
     } finally {
       await uiaSub.cancel();
     }
@@ -1165,6 +1226,11 @@ class MatrixService {
 
   /// Déconnexion
   Future<void> logout() async {
+    // Ce qui est au compte qui part et vit hors de la base : ses agents,
+    // acceptés d'office, et son choix d'envoyer les photos reçues à la galerie.
+    _mesBots = const {};
+    _mesBotsCharges = false;
+    await EnregistrementPhotos.instance.desactiver();
     final client = _client;
     if (client == null || !client.isLogged()) return;
     await client.logout();
@@ -2106,7 +2172,7 @@ class MatrixService {
     final room = message.room;
     final client = room.client;
     final txid = message.transactionId ?? message.eventId;
-    if ((client as ClientRempart).annules.contains(txid)) return;
+    if ((client as ClientRempart).estAnnule(txid)) return;
     final contenu = message.content;
 
     // Un document en flux : chiffré et téléversé depuis sa copie, en
@@ -2127,7 +2193,7 @@ class MatrixService {
       await poser(EventStatus.sending);
       Map<String, dynamic> aEnvoyer;
       while (true) {
-        if (client.annules.contains(txid)) return;
+        if (client.estAnnule(txid)) return;
         try {
           final fichier = File(copie);
           aEnvoyer = await _televerserEnFlux(

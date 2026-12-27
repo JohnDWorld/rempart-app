@@ -264,6 +264,12 @@ class SettingsScreen extends ConsumerWidget {
                   trailing: const CupertinoListTileChevron(),
                   onTap: () => context.push('/settings/appareils'),
                 ),
+                CupertinoListTile.notched(
+                  leading: const Icon(CupertinoIcons.lock_shield),
+                  title: const Text('Coffre des clés'),
+                  trailing: const CupertinoListTileChevron(),
+                  onTap: () => context.push('/settings/coffre'),
+                ),
               ],
             ),
 
@@ -622,6 +628,12 @@ class SettingsScreen extends ConsumerWidget {
             title: const Text('Appareils connectés'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/appareils'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.key_outlined),
+            title: const Text('Coffre des clés'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/coffre'),
           ),
 
           const Divider(),

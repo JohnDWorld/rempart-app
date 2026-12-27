@@ -161,10 +161,18 @@ class _MessageInputState extends State<MessageInput> {
     super.dispose();
   }
 
-  /// Vidé par l'écran (le texte est parti en légende) : `onChanged` ne voit
-  /// que la frappe, et la barre garderait le bouton d'envoi.
+  /// Changé par l'écran (vidé en légende, texte rendu après un envoi manqué) :
+  /// `onChanged` ne voit que la frappe, et la barre garderait le mauvais
+  /// bouton.
   void _surControleur() {
-    if (_hasText && _controller.text.trim().isEmpty) _onTextChanged();
+    final aDuTexte = _controller.text.trim().isNotEmpty;
+    if (aDuTexte == _hasText) return;
+    if (!aDuTexte) {
+      _onTextChanged();
+    } else {
+      // Sans signaler « écrit » : personne ne tape.
+      setState(() => _hasText = true);
+    }
   }
 
   void _onTextChanged() {

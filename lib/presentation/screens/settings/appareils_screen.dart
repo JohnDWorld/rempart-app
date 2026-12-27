@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart' as matrix;
 
 import '../../../app/theme.dart';
@@ -132,9 +133,15 @@ class _AppareilsScreenState extends ConsumerState<AppareilsScreen> {
   /// chiffrement, lui, garantit seulement que personne d'autre que « les
   /// appareils du compte » ne lit, sans jamais dire qui ils sont.
   Future<void> _verifier(matrix.Device appareil) async {
-    final verification = await ref
-        .read(matrixServiceProvider)
-        .verifierAppareil(appareil.deviceId);
+    final KeyVerification? verification;
+    try {
+      verification = await ref
+          .read(matrixServiceProvider)
+          .verifierAppareil(appareil.deviceId);
+    } catch (e) {
+      _signaler('Vérification impossible : $e', erreur: true);
+      return;
+    }
     if (!mounted) return;
     if (verification == null) {
       _signaler(

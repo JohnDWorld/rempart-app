@@ -21,6 +21,7 @@ import '../../widgets/common/recovery_key_dialog.dart';
 import '../../widgets/conversations/conversation_tile.dart';
 import '../../widgets/settings/connexion_appareil.dart';
 import '../../widgets/settings/verification_appareil.dart';
+import '../settings/coffre_screen.dart';
 
 /// Écran principal affichant la liste des conversations (rooms Matrix)
 class ConversationsScreen extends ConsumerStatefulWidget {
@@ -69,19 +70,31 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Rafraîchir quand l'app revient au premier plan
     if (state == AppLifecycleState.resumed) {
-      _refreshRooms();
+      _refreshRooms(reprendre: true);
     }
   }
 
   /// Force le rafraîchissement de la liste des rooms
-  Future<void> _refreshRooms() async {
+  ///
+  /// Avec [reprendre], la synchronisation en cours est abandonnée au lieu
+  /// d'être rejointe : après une longue pause, sa connexion peut être morte, et
+  /// l'attendre privait des messages plus de 30 s.
+  Future<void> _refreshRooms({bool reprendre = false}) async {
     debugPrint('ConversationsScreen: Rafraîchissement des rooms');
     // Forcer d'abord un rebuild pour afficher l'état actuel
     ref.read(matrixStateNotifierProvider.notifier).state++;
 
     // Puis synchroniser avec le serveur
     final matrixService = ref.read(matrixServiceProvider);
-    await matrixService.syncNow();
+    try {
+      // Avant la première synchronisation, rien à abandonner : elle repartirait
+      // de zéro.
+      reprendre && matrixService.client?.prevBatch != null
+          ? await matrixService.resynchroniser()
+          : await matrixService.syncNow();
+    } catch (e) {
+      debugPrint('Rafraîchissement : $e');
+    }
 
     // Et rafraîchir à nouveau après sync
     if (mounted) {
@@ -110,6 +123,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
       // conversations d'un compte à l'autre).
       // Chemin d'auth Matrix unifié (username u_<uuid> + mot de passe aléatoire)
       await ref.read(authServiceProvider).ensureMatrixSession(user);
+      unawaited(_maybeShowRecoveryKey());
 
       // Notifier les providers que l'état Matrix a changé
       if (mounted) {
@@ -684,6 +698,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
       body: Column(
         children: [
           if (horsLigne) _bandeauHorsLigne(context),
+          const BandeauCoffre(),
           if (widget.deuxColonnes)
             // Une bande de fond à part pour le menu et la recherche : titre et
             // liste partagent le même fond, et sans elle les outils flottaient

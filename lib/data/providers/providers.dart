@@ -19,6 +19,7 @@ import '../models/profile.dart';
 import '../models/user_bot.dart';
 import '../services/archive_service.dart';
 import '../services/bot_gateway_service.dart';
+import '../services/cle_a_noter.dart';
 import '../services/matrix_service.dart';
 import '../services/profile_service.dart';
 
@@ -233,6 +234,22 @@ final demandesProvider = Provider<List<matrix.Room>>((ref) {
     ..watch(matrixStateNotifierProvider)
     ..watch(syncTickProvider);
   return MatrixService.instance.demandes;
+});
+
+/// Le coffre de clés est-il monté (voir `MatrixService.coffrePret`) ?
+final coffrePretProvider = Provider<bool?>((ref) {
+  ref
+    ..watch(matrixStateNotifierProvider)
+    ..watch(syncTickProvider);
+  return ref.watch(matrixServiceProvider).coffrePret;
+});
+
+/// La clé de récupération attend-elle toujours d'être notée ?
+final cleANoterProvider = FutureProvider<bool>((ref) async {
+  ref
+    ..watch(matrixStateNotifierProvider)
+    ..watch(syncTickProvider);
+  return CleANoter.pour(ref.watch(matrixServiceProvider).currentUserId);
 });
 
 /// N'affiche qu'un fil par contact.

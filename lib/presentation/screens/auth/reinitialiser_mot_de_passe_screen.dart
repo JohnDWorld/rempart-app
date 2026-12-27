@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/theme.dart';
 import '../../../core/remplissage_externe.dart';
 import '../../../core/utils/derivation_mot_de_passe.dart';
+import '../../../core/utils/envois_en_attente.dart';
 import '../../../core/utils/regles_mot_de_passe.dart';
 import '../../../data/providers/providers.dart';
 import '../../../data/services/reinitialisation_e2e.dart';
@@ -32,6 +33,23 @@ import '../../widgets/common/recovery_key_dialog.dart';
 /// commencé par lui se retrouverait sans compte utilisable et sans second
 /// essai. Dans cet ordre, il garde au moins l'accès à son compte, et peut
 /// recommencer.
+/// Ce que dit l'écran quand le coffre ne s'est pas rouvert.
+String messageEchecCoffre(Object erreur, {required bool sansCle}) {
+  if (sansCle) {
+    return "Le coffre de clés n'a pas pu être recréé. Votre nouveau mot de "
+        'passe fonctionne : reconnectez-vous et réessayez.';
+  }
+  // Une coupure ne dit rien de la clé : l'accuser poussait à cocher « Je n'ai
+  // plus ma clé », qui efface l'historique.
+  if (estUnePanneReseau(erreur)) {
+    return "Le coffre n'a pas pu être joint : vérifiez le réseau et "
+        'réessayez avec la même clé. Votre nouveau mot de passe fonctionne '
+        'déjà.';
+  }
+  return "Cette clé de récupération n'ouvre pas votre coffre. Vérifiez-la, "
+      "ou indiquez que vous ne l'avez plus.";
+}
+
 class ReinitialiserMotDePasseScreen extends ConsumerStatefulWidget {
   const ReinitialiserMotDePasseScreen({super.key});
 
@@ -159,6 +177,7 @@ class _ReinitialiserMotDePasseScreenState
 
       setState(() => _etape = 'Connexion à la messagerie…');
       await auth.ensureMatrixSession(utilisateur);
+      await auth.awaitE2eSetup();
       final motDePasseMatrix = await auth.motDePasseMatrix();
       if (motDePasseMatrix == null) {
         _echouer('Session de messagerie introuvable. Reconnectez-vous avec '
@@ -193,11 +212,7 @@ class _ReinitialiserMotDePasseScreenState
     } catch (e) {
       debugPrint('Réinitialisation : coffre de clés ($e)');
       _echouer(
-        _sansCle
-            ? "Le coffre de clés n'a pas pu être recréé. Votre nouveau mot de "
-                'passe fonctionne : reconnectez-vous et réessayez.'
-            : "Cette clé de récupération n'ouvre pas votre coffre. Vérifiez-la, "
-                "ou indiquez que vous ne l'avez plus.",
+        messageEchecCoffre(e, sansCle: _sansCle),
       );
     }
   }

@@ -1,7 +1,41 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:matrix/matrix.dart';
+
+const _suites = #suitesDEcriture;
+
+/// Depuis une écriture de la base : [suite] sera appelée à sa fin, avec vrai
+/// si elle a tenu.
+void apresLEcriture(void Function(bool ecrite) suite) =>
+    (Zone.current[_suites] as List<void Function(bool)>?)?.add(suite);
+
+/// Les écritures de la base disent si elles ont tenu : le SDK n'en dit rien,
+/// et `ClientRempart` en a besoin pour ses envois.
+mixin EcrituresSuivies on MatrixSdkDatabase {
+  @override
+  Future<void> transaction(Future<void> Function() action) async {
+    final suites = <void Function(bool)>[];
+    var ecrite = false;
+    try {
+      await runZoned(
+        () => super.transaction(action),
+        zoneValues: {_suites: suites},
+      );
+      ecrite = true;
+    } finally {
+      for (final suite in suites) {
+        suite(ecrite);
+      }
+    }
+  }
+}
+
+/// La base du SDK sur le web (IndexedDB).
+class BaseRempartWeb extends MatrixSdkDatabase with EcrituresSuivies {
+  BaseRempartWeb(super.name) : super.buildWithoutOpen();
+}
 
 /// La base du SDK, avec le cache d'envoi tenu sur le disque.
 ///
@@ -21,7 +55,7 @@ import 'package:matrix/matrix.dart';
 /// dans [dossier], à côté de la base, que ni les sauvegardes d'Android ni
 /// iCloud n'emportent. Le SDK efface chaque fichier une fois le message
 /// parti ; les médias reçus ne sont toujours pas gardés.
-class BaseRempart extends MatrixSdkDatabase {
+class BaseRempart extends MatrixSdkDatabase with EcrituresSuivies {
   BaseRempart(super.name, {required this.dossier, super.database})
       : super.buildWithoutOpen();
 

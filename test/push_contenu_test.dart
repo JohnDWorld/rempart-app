@@ -16,14 +16,25 @@ class _Fichier {
   bool fermee = false;
 }
 
+class _Salon extends Room {
+  _Salon(Client client, RoomId id) : super(id: id, client: client);
+
+  @override
+  Future<Event?> getEventById(EventId eventID) async => null;
+}
+
 /// Un client éphémère réduit à ce que lit `apercuDuPush`.
 class _ClientFactice extends Client {
-  _ClientFactice(this.fichier, {this.lu = false, this.connecte = true})
+  _ClientFactice(this.fichier, {this.lu = false, this.connecte = true, this.reaction = false})
       : super('test', database: _BaseFactice());
 
   final _Fichier fichier;
   final bool lu;
   final bool connecte;
+
+  /// Le push annonce une réaction, dont le message visé reste introuvable
+  /// (réseau coupé au réveil).
+  final bool reaction;
 
   @override
   bool isLogged() => connecte;
@@ -45,12 +56,20 @@ class _ClientFactice extends Client {
     }
     if (lu) return null;
     return Event(
-      type: EventTypes.Message,
-      content: {
-        'msgtype': MessageTypes.Text,
-        'body': 'Message ${notification.eventId}',
-      },
-      room: Room(id: notification.roomId!, client: this),
+      type: reaction ? EventTypes.Reaction : EventTypes.Message,
+      content: reaction
+          ? {
+              'm.relates_to': {
+                'rel_type': 'm.annotation',
+                'event_id': r'$vise',
+                'key': '✅',
+              },
+            }
+          : {
+              'msgtype': MessageTypes.Text,
+              'body': 'Message ${notification.eventId}',
+            },
+      room: _Salon(this, notification.roomId!),
       eventId: notification.eventId!,
       senderId: UserId('@u_0123456789abcdef0123456789abcdef:rempart.test'),
       originServerTs: DateTime(2026, 12, 21),
@@ -134,5 +153,16 @@ void main() {
       ouvrir: () async => _ClientFactice(_Fichier(), connecte: false),
     );
     expect(identical(apercu, dejaLu), isTrue);
+  });
+
+  test('une réaction dont le message est introuvable ne sonne pas', () async {
+    final apercu = await apercuDuPush(
+      roomId: '!a:rempart.test',
+      eventId: r'$e1',
+      ouvrir: () async => _ClientFactice(_Fichier(), reaction: true),
+    );
+
+    // null ferait afficher « Nouveau message », sans contenu.
+    expect(apercu, same(dejaLu));
   });
 }

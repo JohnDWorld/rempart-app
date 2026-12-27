@@ -31,6 +31,7 @@ import '../presentation/screens/profile/mon_code_screen.dart';
 import '../presentation/screens/profile/user_info_screen.dart';
 import '../presentation/screens/settings/appareils_screen.dart';
 import '../presentation/screens/settings/changer_mot_de_passe_screen.dart';
+import '../presentation/screens/settings/coffre_screen.dart';
 import '../presentation/screens/settings/settings_screen.dart';
 import '../presentation/screens/settings/utilisateurs_bloques_screen.dart';
 import '../presentation/screens/splash/splash_screen.dart';
@@ -288,6 +289,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings/mot-de-passe',
         name: 'mot-de-passe',
         builder: (context, state) => const ChangerMotDePasseScreen(),
+      ),
+      GoRoute(
+        path: '/settings/coffre',
+        name: 'coffre',
+        builder: (context, state) => const CoffreScreen(),
       ),
       GoRoute(
         path: '/settings/bloques',

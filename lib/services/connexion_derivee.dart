@@ -76,6 +76,9 @@ class ConnexionDerivee<R> {
   }
 }
 
+/// Trop d'essais : le serveur n'a rien dit du mot de passe.
+bool limiteDeDebit(Object e) => e is AuthException && e.statusCode == '429';
+
 /// Le serveur a-t-il refusé le couple adresse et mot de passe ?
 ///
 /// Seul ce refus autorise le repli : une panne réseau ou une limite de débit

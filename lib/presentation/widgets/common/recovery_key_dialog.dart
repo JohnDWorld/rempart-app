@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../data/services/cle_a_noter.dart';
+
 /// Affiche la recovery key E2E à sauvegarder par l'utilisateur.
 ///
 /// A n'afficher qu'une seule fois, après la mise en place du durcissement E2E.
@@ -187,7 +189,10 @@ class _RecoveryKeyDialogState extends State<_RecoveryKeyDialog> {
       ),
       actions: [
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () async {
+            await CleANoter.effacer();
+            if (context.mounted) Navigator.of(context).pop();
+          },
           child: const Text("J'ai sauvegardé ma clé"),
         ),
       ],

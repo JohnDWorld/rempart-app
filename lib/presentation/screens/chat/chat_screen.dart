@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as matrix;
 import 'package:path_provider/path_provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../app/theme.dart';
@@ -36,6 +37,7 @@ import '../../../data/providers/emoji_jaime.dart';
 import '../../../data/providers/providers.dart';
 import '../../../data/services/brouillons.dart';
 import '../../../data/services/cache_medias.dart';
+import '../../../data/services/client_rempart.dart';
 import '../../../data/services/compression_image.dart';
 import '../../../data/services/compression_video.dart';
 import '../../../data/services/enregistreur_vocal.dart';
@@ -634,7 +636,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // Seulement ce que l'utilisateur a sous les yeux : quittée conversation
     // ouverte, l'écran restait monté, et chaque message reçu partait « lu »
     // alors que personne ne l'avait vu. Le retour à l'écran rattrape.
-    if (!auPremierPlan) return;
+    // De même quand on relit plus haut : les nouveaux sont retenus sous le
+    // bouton « dernier message », leur auteur ne doit pas lire « Lu ».
+    if (!auPremierPlan || _connus != null) return;
     final timeline = _timeline;
     final room = ref.read(roomProvider(widget.conversationId));
     if (timeline == null || room == null) return;
@@ -766,19 +770,117 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final citation = _replyTo;
     setState(() => _replyTo = null);
     final etat = ref.read(matrixStateNotifierProvider.notifier);
+    final txid = room.client.generateUniqueTransactionId();
+    final bandeaux = ScaffoldMessenger.of(context);
+    final alerte = Timer(
+      _delaiEcriture,
+      () => _signalerEnvoiFige(room, txid, content, bandeaux),
+    );
     unawaited(
       room
-          .sendTextEvent(content, inReplyTo: citation, parseCommands: false)
-          .then(
+          .sendTextEvent(
+            content,
+            txid: txid,
+            inReplyTo: citation,
+            parseCommands: false,
+          )
+          .then<void>(
             // La liste des conversations lit le client hors graphe Riverpod.
             (_) {
               etat.state++;
             },
-            onError: (Object e) => debugPrint('Message non envoyé : $e'),
-          ),
+            onError: (Object e, StackTrace pile) {
+              // Le type seul : le texte d'une erreur de base porte le message.
+              final rapport = 'Message non envoyé : ${e.runtimeType}';
+              debugPrint('$rapport\n$pile');
+              unawaited(
+                Sentry.captureMessage(rapport, level: SentryLevel.error),
+              );
+              return _rendreLeMessage(room, txid, content, citation, bandeaux);
+            },
+          )
+          .whenComplete(alerte.cancel),
     );
 
     unawaited(_revenirEnBas());
+  }
+
+  /// Au-delà, l'écho d'un message toujours pas écrit n'est plus une lenteur.
+  static const _delaiEcriture = Duration(seconds: 20);
+
+  /// Une écriture locale qui se fige ne lève rien, et l'horloge tourne sans
+  /// fin. Une coupure réseau ne passe pas par là : l'écho s'écrit avant.
+  void _signalerEnvoiFige(
+    matrix.Room room,
+    String txid,
+    String texte,
+    ScaffoldMessengerState bandeaux,
+  ) {
+    if ((room.client as ClientRempart).ecrits.contains(txid)) return;
+    unawaited(
+      Sentry.captureMessage(
+        'Envoi bloqué : écriture locale',
+        level: SentryLevel.warning,
+      ),
+    );
+    // Rien n'est renvoyé ni abandonné : l'écriture peut reprendre, et le
+    // message partir.
+    bandeaux.showSnackBar(
+      SnackBar(
+        content: const Text(
+          'Envoi bloqué sur cet appareil, ce message peut encore partir.',
+        ),
+        showCloseIcon: true,
+        action: SnackBarAction(
+          label: 'Copier',
+          onPressed: () =>
+              unawaited(Clipboard.setData(ClipboardData(text: texte))),
+        ),
+      ),
+    );
+  }
+
+  /// L'envoi a levé (écriture locale en échec, refus définitif du serveur) :
+  /// le dire, et remettre le texte dans la barre.
+  Future<void> _rendreLeMessage(
+    matrix.Room room,
+    String txid,
+    String texte,
+    matrix.Event? citation,
+    ScaffoldMessengerState bandeaux,
+  ) async {
+    final client = room.client as ClientRempart;
+    // Parti quand même, seule l'écriture d'après a échoué : le rendre ferait
+    // un doublon.
+    if (client.partis.contains(txid)) return;
+    bandeaux.showSnackBar(
+      const SnackBar(content: Text('Message non envoyé')),
+    );
+    final libre = mounted
+        ? _saisie.text.isEmpty && _replyTo == null
+        : Brouillons.instance.pour(room.id) == null;
+    if (!libre) {
+      // Un autre message est commencé : celui-ci reste dans sa bulle, qui
+      // propose alors « Réessayer ». Le SDK n'a pas pu l'écrire lui-même.
+      // ignore: invalid_use_of_internal_member
+      _timeline?.events.where((m) => m.eventId == txid).firstOrNull?.status =
+          matrix.EventStatus.error;
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) {
+      setState(() => _replyTo = citation);
+      _saisie.value = TextEditingValue(
+        text: texte,
+        selection: TextSelection.collapsed(offset: texte.length),
+      );
+    } else {
+      Brouillons.instance.definir(
+        room.id,
+        Brouillon(texte: texte, reponseA: citation?.eventId),
+      );
+    }
+    await client.abandonner(room, txid);
   }
 
   /// Libère les messages retenus et va au plus récent (liste inversée : c'est
@@ -786,6 +888,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _revenirEnBas() async {
     if (!mounted) return;
     setState(() => _connus = null);
+    unawaited(_marquerCommeLu());
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_itemScrollController.isAttached) return;
     if (animationsReduites(context)) {
@@ -822,6 +925,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             (groupe) => groupe.any((e) => connus.contains(cleMedia(e))),
           );
     setState(() => _connus = null);
+    unawaited(_marquerCommeLu());
     if (rang <= 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _itemScrollController.isAttached) {
@@ -957,7 +1061,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
     if (choix == null || !mounted) return;
     if (legende == null) _saisie.clear();
-    await _envoyerPiecesJointes(fichiers, choix, limite: limite);
+    final parti = await _envoyerPiecesJointes(fichiers, choix, limite: limite);
+    // Rien n'est parti : la légende revient dans la barre, sinon le texte
+    // tapé était perdu avec l'envoi.
+    if (!parti && mounted && _saisie.text.isEmpty) _saisie.text = choix.legende;
   }
 
   Future<_SourcePieceJointe?> _demanderSourceMaterial() {
@@ -1106,8 +1213,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// l'est. L'échec est dit, car l'enregistrement est alors perdu et il faut
   /// le refaire.
   Future<void> _envoyerVocal(VocalEnregistre vocal) async {
-    if (_envoiPieceJointe) return;
-    setState(() => _envoiPieceJointe = true);
+    // Jamais jeté : l'enregistrement n'existe qu'ici. Le bandeau reste à
+    // l'envoi déjà en cours, s'il y en a un.
+    final seul = !_envoiPieceJointe;
+    if (seul) setState(() => _envoiPieceJointe = true);
     try {
       await ref
           .read(matrixServiceProvider)
@@ -1123,7 +1232,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     } catch (e) {
       _signaler('Message vocal non envoyé : $e');
     } finally {
-      if (mounted) setState(() => _envoiPieceJointe = false);
+      if (seul && mounted) setState(() => _envoiPieceJointe = false);
     }
   }
 
@@ -1137,12 +1246,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   ///
   /// La légende n'accompagne que le PREMIER : répétée sur chacun, elle
   /// donnerait quinze fois le même texte dans le fil.
-  Future<void> _envoyerPiecesJointes(
+  /// Faux quand aucun média n'est arrivé jusqu'au fil.
+  Future<bool> _envoyerPiecesJointes(
     List<matrix.MatrixFile> fichiers,
     ChoixEnvoi choix, {
     int? limite,
   }) async {
     final total = fichiers.length;
+    var parti = true;
     setState(() {
       _envoiPieceJointe = true;
       _etapeEnvoi = total > 1 ? "Préparation de l'envoi · 0 sur $total" : null;
@@ -1190,8 +1301,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         );
       }
     } on EnvoiInterrompu catch (e) {
+      parti = e.envoyes > 0;
       _signalerEchecEnvoi(e.envoyes, e.cause);
     } catch (e) {
+      parti = false;
       _signalerEchecEnvoi(0, e);
     } finally {
       // Quittée pendant l'envoi, la conversation n'a plus de `ref` : le SDK
@@ -1207,6 +1320,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         });
       }
     }
+    return parti;
   }
 
   /// On dit combien sont partis : sur un lot, « échec » seul laisserait
@@ -1724,13 +1838,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 },
                 child: const Text('Informations'),
               ),
-            CupertinoActionSheetAction(
-              onPressed: () {
-                Navigator.pop(context);
-                _showEditDialog(event);
-              },
-              child: const Text('Modifier'),
-            ),
+            // Comme sur Android : rien à remplacer tant qu'il n'est pas parti,
+            // la modification se perdait.
+            if (event.status.isSent)
+              CupertinoActionSheetAction(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _showEditDialog(event);
+                },
+                child: const Text('Modifier'),
+              ),
             CupertinoActionSheetAction(
               isDestructiveAction: true,
               onPressed: () {
@@ -2147,13 +2264,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final texteCourant = _texteAffiche(event);
     final controller = TextEditingController(text: texteCourant);
 
-    Future<void> valider(BuildContext context) async {
+    void valider(BuildContext context) {
       final newContent = controller.text.trim();
-      if (newContent.isNotEmpty && newContent != texteCourant) {
-        final room = ref.read(roomProvider(widget.conversationId));
-        await room?.sendTextEvent(newContent, editEventId: event.eventId);
-      }
-      if (context.mounted) Navigator.pop(context);
+      Navigator.pop(context);
+      if (newContent.isEmpty || newContent == texteCourant) return;
+      // Sans attendre : hors ligne l'envoi dure jusqu'au retour du réseau, et
+      // le dialogue restait ouvert, chaque appui renvoyant la modification.
+      // parseCommands: false, sinon un « /leave » quitte le salon.
+      unawaited(
+        ref
+            .read(roomProvider(widget.conversationId))
+            ?.sendTextEvent(
+              newContent,
+              editEventId: event.eventId,
+              parseCommands: false,
+            )
+            .then(
+              (_) {},
+              onError: (Object e) => _signaler('Modification impossible : $e'),
+            ),
+      );
     }
 
     if (estIOS) {

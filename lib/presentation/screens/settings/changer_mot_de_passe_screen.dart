@@ -8,6 +8,7 @@ import '../../../core/utils/regles_mot_de_passe.dart';
 import '../../../data/providers/providers.dart';
 import '../../../data/services/matrix_service.dart';
 import '../../../services/auth_service.dart';
+import '../../../services/connexion_derivee.dart';
 import '../../widgets/adaptive/adaptive.dart';
 import '../../widgets/common/recovery_key_dialog.dart';
 
@@ -219,21 +220,31 @@ class _ChangerMotDePasseScreenState
         return;
       }
 
+      // La mise en place lancée à la connexion peut encore tourner.
+      await auth.awaitE2eSetup();
+
       // 1. Le coffre de clés d'abord. S'il résiste, on s'arrête ici : le compte
       // n'a pas bougé, l'utilisateur peut retenter avec le même mot de passe.
       setState(() => _etape = 'Re-chiffrement de vos clés…');
       String? cleARetenir;
       try {
+        // Un essai précédent a pu laisser le coffre sur le nouveau. On le
+        // re-chiffre quand même : sa clé n'a peut-être jamais été montrée.
         cleARetenir = await matrix.rechiffrerSsss(
-          ancienne,
+          await matrix.coffreSOuvreAvec(nouveaux.coffre)
+              ? nouveaux.coffre
+              : ancienne,
           nouveaux.coffre,
           motDePasseMatrix,
         );
+        // Une clé encore en attente d'affichage ne vaut plus rien.
+        auth.consumePendingRecoveryKey();
       } catch (e) {
         debugPrint('Mot de passe: re-chiffrement SSSS échoué: $e');
         _echouer(
           "Vos clés de chiffrement n'ont pas pu être re-chiffrées. Le mot de "
-          "passe n'a pas été changé, vous pouvez réessayer.",
+          "passe n'a pas été changé : réessayez avec le même nouveau mot de "
+          'passe.',
         );
         return;
       }
@@ -241,12 +252,26 @@ class _ChangerMotDePasseScreenState
       // 2. Le compte ensuite. Un seul appel réseau, mais s'il rate on remet le
       // coffre sur l'ancienne phrase pour revenir exactement à l'état initial.
       setState(() => _etape = 'Enregistrement du nouveau mot de passe…');
+      bool? pris = true;
       try {
         await auth.enregistrerMotDePasse(nouveaux);
-        // Propose au gestionnaire de mots de passe de retenir le nouveau.
-        TextInput.finishAutofillContext();
       } catch (e) {
         debugPrint('Mot de passe: changement Supabase échoué: $e');
+        // La réponse a pu se perdre alors que le serveur l'avait pris : ramener
+        // le coffre l'enfermerait derrière un mot de passe abandonné.
+        pris = await auth.motDePasseApplique(nouveaux);
+      }
+      if (pris == null) {
+        _echouer(
+          'Le serveur ne répond pas : impossible de savoir si le mot de passe '
+          'a changé. Vos clés sont passées sur le nouveau. Une fois la '
+          "connexion revenue, essayez-le : s'il est refusé, relancez avec le "
+          'même nouveau mot de passe.',
+        );
+        await _montrerCle(cleARetenir);
+        return;
+      }
+      if (!pris) {
         final cleApresRetour = await _revenirEnArriere(
           matrix,
           nouveaux.coffre,
@@ -274,6 +299,8 @@ class _ChangerMotDePasseScreenState
         return;
       }
 
+      // Propose au gestionnaire de mots de passe de retenir le nouveau.
+      TextInput.finishAutofillContext();
       await _montrerCle(cleARetenir);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -281,7 +308,11 @@ class _ChangerMotDePasseScreenState
       );
       await Navigator.of(context).maybePop();
     } catch (e) {
-      _echouer('Changement impossible : $e');
+      _echouer(
+        limiteDeDebit(e)
+            ? 'Trop de tentatives. Réessayez plus tard.'
+            : 'Changement impossible : $e',
+      );
     } finally {
       if (mounted) setState(() => _enCours = false);
     }

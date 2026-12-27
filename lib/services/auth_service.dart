@@ -47,6 +47,16 @@ class AuthService {
   /// sans bloquer la navigation post-inscription.
   Future<String?>? _e2eSetupFuture;
 
+  /// Coffre à monter dès qu'une session Matrix s'ouvrira : à la connexion ou à
+  /// l'inscription la messagerie peut être injoignable, et la phrase dérivée ne
+  /// se retrouve ensuite qu'avec le mot de passe. En mémoire seulement.
+  ({String userId, String phrase, _Migration? migration})? _coffreEnAttente;
+
+  int _misesEnPlace = 0;
+
+  /// Vrai tant qu'une mise en place du coffre tourne en tâche de fond.
+  bool get miseEnPlaceDuCoffreEnCours => _misesEnPlace > 0;
+
   /// Client Supabase
   SupabaseClient get client => _client;
 
@@ -83,6 +93,7 @@ class AuthService {
     required String phraseDuCoffre,
     _Migration? migration,
   }) {
+    _misesEnPlace++;
     _e2eSetupFuture = () async {
       try {
         final matrixPassword = await _getOrCreateMatrixPassword(userId);
@@ -99,13 +110,58 @@ class AuthService {
             ? await _migrer(migration, matrixPassword)
             : await MatrixService.instance
                 .setupOrUnlockEncryption(phraseDuCoffre, matrixPassword);
-        _pendingRecoveryKey = key;
+        _garderLaCle(userId, key);
         return key;
       } catch (e) {
         debugPrint('Matrix: durcissement E2E (tâche de fond) échoué: $e');
         return null;
+      } finally {
+        _misesEnPlace--;
       }
     }();
+  }
+
+  /// La mise en place peut aboutir après une déconnexion : la clé d'un compte
+  /// ne se montre jamais au suivant.
+  void _garderLaCle(String userId, String? cle) {
+    // Sans clé neuve, celle qui attend d'être montrée reste.
+    if (cle != null && currentUser?.id == userId) _pendingRecoveryKey = cle;
+  }
+
+  /// Monte le coffre de clés qui ne l'est pas. Rien n'est jamais effacé : un
+  /// coffre déjà là s'ouvre et se complète. Faux si le mot de passe est faux.
+  Future<bool> mettreEnPlaceLeCoffre(String motDePasse) => _surLeCoffre(
+        motDePasse,
+        MatrixService.instance.setupOrUnlockEncryption,
+      );
+
+  /// Nouvelle clé de récupération pour le même coffre, quand l'ancienne est
+  /// perdue ou n'a jamais été montrée. Les secrets migrent, rien n'est perdu.
+  Future<bool> nouvelleCleDeRecuperation(String motDePasse) => _surLeCoffre(
+        motDePasse,
+        (phrase, motDePasseMatrix) => MatrixService.instance
+            .rechiffrerSsss(phrase, phrase, motDePasseMatrix),
+      );
+
+  Future<bool> _surLeCoffre(
+    String motDePasse,
+    Future<String?> Function(String phrase, String motDePasseMatrix) faire,
+  ) async {
+    // Le mot de passe d'abord : un coffre créé sur une faute de frappe ne
+    // s'ouvrirait plus jamais.
+    final phrase = await verifierMotDePasse(motDePasse);
+    if (phrase == null) return false;
+    _coffreEnAttente = null;
+    await awaitE2eSetup();
+    // Après la vérification, qui ouvre une session Supabase neuve : celle-ci
+    // est ainsi rattachée à cet appareil.
+    final user = currentUser!;
+    await ensureMatrixSession(user);
+    _garderLaCle(
+      user.id,
+      await faire(phrase, await _getOrCreateMatrixPassword(user.id)),
+    );
+    return true;
   }
 
   /// Fait passer un compte d'avant la dérivation au nouveau schéma.
@@ -310,12 +366,13 @@ class AuthService {
       // fond : le bootstrap E2E gèle l'UI ~21s s'il est awaité ici. On laisse
       // l'app naviguer vers l'accueil tout de suite ; la clé de récupération
       // est présentée quand le setup est prêt (awaitPendingRecoveryKey).
+      _coffreEnAttente = (
+        userId: response.user!.id,
+        phrase: secrets.coffre,
+        migration: null,
+      );
       try {
         await ensureMatrixSession(response.user!);
-        _startEncryptionSetup(
-          response.user!.id,
-          phraseDuCoffre: secrets.coffre,
-        );
       } catch (e) {
         debugPrint(
             "Matrix: session non établie à l'inscription (on continue): $e");
@@ -349,16 +406,15 @@ class AuthService {
     // Un compte ancien est migré au passage : son coffre s'ouvre encore avec
     // le mot de passe tel quel, qui sert une dernière fois.
     if (response.user != null) {
+      _coffreEnAttente = (
+        userId: response.user!.id,
+        phrase: issue.ancienMotDePasse ? password : secrets.coffre,
+        migration: issue.ancienMotDePasse
+            ? _Migration(email: email, ancienne: password, secrets: secrets)
+            : null,
+      );
       try {
         await ensureMatrixSession(response.user!);
-        _startEncryptionSetup(
-          response.user!.id,
-          phraseDuCoffre:
-              issue.ancienMotDePasse ? password : secrets.coffre,
-          migration: issue.ancienMotDePasse
-              ? _Migration(email: email, ancienne: password, secrets: secrets)
-              : null,
-        );
       } catch (e) {
         debugPrint(
             'Matrix: session non établie à la connexion (on continue): $e');
@@ -394,7 +450,7 @@ class AuthService {
         // Bonne session, rien à rétablir. Les raccrochages (BotFather, push)
         // restent nécessaires : ils valent pour chaque démarrage, pas
         // seulement pour une connexion fraîche.
-        _apresSessionMatrix();
+        _apresSessionMatrix(user.id);
         return;
       }
 
@@ -428,7 +484,7 @@ class AuthService {
       debugPrint('Matrix: compte créé pour $username');
     }
 
-    _apresSessionMatrix();
+    _apresSessionMatrix(user.id);
   }
 
   /// Crée le compte Matrix, par la passerelle d'abord.
@@ -490,7 +546,17 @@ class AuthService {
   /// Tous hors chemin critique (fire-and-forget) : ces appels réseau ne doivent
   /// jamais retarder l'arrivée sur l'accueil, ni faire échouer la connexion si
   /// un service est lent ou injoignable.
-  void _apresSessionMatrix() {
+  void _apresSessionMatrix(String userId) {
+    final attente = _coffreEnAttente;
+    if (attente != null && attente.userId == userId) {
+      _coffreEnAttente = null;
+      _startEncryptionSetup(
+        userId,
+        phraseDuCoffre: attente.phrase,
+        migration: attente.migration,
+      );
+    }
+
     // Lue tant qu'on est en ligne : le SDK l'exige avant tout envoi de
     // fichier, et sans l'avoir jamais lue, une photo envoyée hors ligne passait
     // « Non envoyé » aussitôt, sans jamais repartir.
@@ -584,7 +650,28 @@ class AuthService {
     try {
       final issue = await _connexion(email).connecter(secrets, motDePasse);
       return issue.ancienMotDePasse ? motDePasse : secrets.coffre;
-    } on AuthException {
+    } on AuthException catch (e) {
+      // Injoignable ou trop d'essais : le mot de passe n'est pas en cause.
+      if (!identifiantsRefuses(e)) rethrow;
+      return null;
+    }
+  }
+
+  /// Le compte connaît-il déjà [secrets] ? Après un enregistrement en erreur, la
+  /// réponse a pu se perdre alors que le serveur l'avait pris. Null quand le
+  /// serveur ne répond pas : on ne sait pas.
+  Future<bool?> motDePasseApplique(SecretsDuMotDePasse secrets) async {
+    final email = currentUser?.email;
+    if (email == null) return null;
+    try {
+      await _client.auth
+          .signInWithPassword(email: email, password: secrets.connexion);
+      await _memoriserMigre(email);
+      return true;
+    } on AuthException catch (e) {
+      // Seul un refus des identifiants le dit : une limite de débit, non.
+      return identifiantsRefuses(e) ? false : null;
+    } catch (_) {
       return null;
     }
   }
@@ -596,6 +683,8 @@ class AuthService {
   Future<UserResponse> enregistrerMotDePasse(
     SecretsDuMotDePasse secrets,
   ) async {
+    // La phrase gardée de côté n'est plus la bonne.
+    _coffreEnAttente = null;
     final reponse = await _client.auth.updateUser(
       UserAttributes(
         password: secrets.connexion,
@@ -714,6 +803,10 @@ class AuthService {
     // Les messages commencés et non envoyés appartiennent au compte qui part :
     // du texte en clair, qui n'a rien à faire sur l'appareil après lui.
     await _oublierLesBrouillons();
+
+    // Ni le mot de passe gardé de côté ni la clé ne passent au compte suivant.
+    _coffreEnAttente = null;
+    _pendingRecoveryKey = null;
 
     // Déconnexion Matrix
     try {

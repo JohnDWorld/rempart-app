@@ -65,8 +65,9 @@ Future<ClientEphemere> clientEphemere() async {
     ..syncPresence = PresenceType.offline;
 }
 
-/// Rendu par [apercuDuPush] pour un message déjà lu sur un autre appareil, ou
-/// un appareil déconnecté : rien à afficher, pas même l'avis neutre.
+/// Rendu par [apercuDuPush] pour un message déjà lu sur un autre appareil, un
+/// appareil déconnecté ou une réaction à taire : rien à afficher, pas même
+/// l'avis neutre.
 const dejaLu = ApercuNotification(titre: '', corps: '');
 
 Future<ApercuNotification?> apercuDuPush({
@@ -148,14 +149,19 @@ Future<ApercuNotification?> _apercuDuPush({
     // répond à un agent par un ✅, et savoir qu'il a été vu compte.
     final symbole = evenement.symboleReaction;
     if (symbole != null) {
-      final cible = evenement.cibleReaction;
-      if (cible == null) return null;
       // Ne notifier que les réactions à SES PROPRES messages : dans un groupe,
       // annoncer toutes celles qui s'échangent entre les autres ferait un
       // vacarme dont personne ne veut. En cas de doute (cible introuvable,
       // réseau absent), on se tait plutôt que de déranger pour rien.
-      final vise = await evenement.room.getEventById(EventId(cible));
-      if (vise == null || vise.senderId != client.userID) return null;
+      final cible = evenement.cibleReaction;
+      if (cible == null) return dejaLu;
+      Event? vise;
+      try {
+        vise = await evenement.room.getEventById(EventId(cible));
+      } catch (e) {
+        debugPrint('Push: message visé introuvable ($e)');
+      }
+      if (vise == null || vise.senderId != client.userID) return dejaLu;
       return composerApercu(
         texte: 'a réagi $symbole à votre message',
         nomExpediteur: await nomDeLExpediteurPourNotification(evenement),
