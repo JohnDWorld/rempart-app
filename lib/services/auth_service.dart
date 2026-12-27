@@ -546,6 +546,21 @@ class AuthService {
         debugPrint('Push: démarrage impossible (on continue): $e');
       }),
     );
+
+    // Dit au serveur à quel appareil appartient cette session Supabase : sans
+    // cela, elle serait fermée avec celle d'un appareil retiré.
+    final appareil = MatrixService.instance.appareilCourant;
+    if (appareil != null) {
+      unawaited(
+        _client.rpc<dynamic>(
+          'inscrire_appareil',
+          params: {'appareil': appareil},
+        ).then(
+          (_) {},
+          onError: (Object e) => debugPrint('Appareil non inscrit : $e'),
+        ),
+      );
+    }
   }
 
   /// Username Matrix unique et valide dérivé de l'ID Supabase.
@@ -604,6 +619,34 @@ class AuthService {
     return _getOrCreateMatrixPassword(userId);
   }
 
+  /// Après le retrait d'un appareil : ferme les sessions Supabase qui ne sont à
+  /// aucun des [appareilsGardes], puis change le mot de passe Matrix, dont
+  /// l'appareil retiré garde une copie (REMPART-96).
+  Future<void> couperLesAutresAcces(List<String> appareilsGardes) async {
+    final userId = currentUser!.id;
+    await _client.rpc<dynamic>(
+      'couper_autres_sessions',
+      params: {'appareils_gardes': appareilsGardes},
+    );
+    final ancien = await _getOrCreateMatrixPassword(userId);
+    final nouveau = _generateSecurePassword();
+    await MatrixService.instance.changerMotDePasse(ancien, nouveau);
+    try {
+      await _client.from('matrix_credentials').upsert({
+        'user_id': userId,
+        'matrix_password': nouveau,
+      });
+    } catch (_) {
+      // Sinon le compte aurait un mot de passe que plus personne ne connaît.
+      await MatrixService.instance.changerMotDePasse(nouveau, ancien);
+      rethrow;
+    }
+    if (!estWeb) {
+      await const FlutterSecureStorage()
+          .write(key: 'matrix_password_$userId', value: nouveau);
+    }
+  }
+
   /// Récupère, ou génère puis persiste, le mot de passe Matrix de l'utilisateur.
   ///
   /// Le cache local est sauté dans un navigateur, et c'est délibéré :
@@ -617,21 +660,29 @@ class AuthService {
     const storage = FlutterSecureStorage();
     final storageKey = 'matrix_password_$userId';
 
-    // 1. Cache local (cet appareil)
+    // La base d'abord : le mot de passe change quand un appareil est retiré,
+    // et une copie périmée ne passerait plus. La copie sert hors ligne.
     final cached = estWeb ? null : await storage.read(key: storageKey);
-    if (cached != null) return cached;
-
-    // 2. Supabase (autre appareil déjà enregistré)
-    final row = await _client
-        .from('matrix_credentials')
-        .select('matrix_password')
-        .eq('user_id', userId)
-        .maybeSingle();
-    final existing = row?['matrix_password'] as String?;
+    final String? existing;
+    try {
+      final row = await _client
+          .from('matrix_credentials')
+          .select('matrix_password')
+          .eq('user_id', userId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 10));
+      existing = row?['matrix_password'] as String?;
+    } catch (_) {
+      if (cached != null) return cached;
+      rethrow;
+    }
     if (existing != null) {
-      if (!estWeb) await storage.write(key: storageKey, value: existing);
+      if (!estWeb && existing != cached) {
+        await storage.write(key: storageKey, value: existing);
+      }
       return existing;
     }
+    if (cached != null) return cached;
 
     // 3. Première fois : mot de passe aléatoire, persisté secure storage + Supabase
     final password = _generateSecurePassword();

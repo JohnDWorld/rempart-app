@@ -154,7 +154,8 @@ class _AppareilsScreenState extends ConsumerState<AppareilsScreen> {
       context: context,
       title: 'Fermer la session',
       content: '« $nom » sera déconnecté et devra se reconnecter pour '
-          'accéder au compte.',
+          'accéder au compte. Un autre appareil où Rempart n’est pas à jour '
+          'pourra devoir se reconnecter aussi.',
       cancelText: 'Annuler',
       confirmText: 'Fermer',
       isDestructive: true,
@@ -168,11 +169,27 @@ class _AppareilsScreenState extends ConsumerState<AppareilsScreen> {
       // l'utilisateur ait à taper quoi que ce soit.
       final motDePasse = await ref.read(authServiceProvider).motDePasseMatrix();
       if (motDePasse == null) throw Exception('session Matrix introuvable');
-      await ref
-          .read(matrixServiceProvider)
-          .fermerAppareil(appareil.deviceId, motDePasse);
+      final matrixService = ref.read(matrixServiceProvider);
+      final authService = ref.read(authServiceProvider);
+      await matrixService.fermerAppareil(appareil.deviceId, motDePasse);
+      // La session Matrix est fermée ; reste l'accès au compte lui-même.
+      var coupe = true;
+      try {
+        final restants = await matrixService.appareils();
+        await authService.couperLesAutresAcces(
+          [for (final a in restants) a.deviceId],
+        );
+      } catch (e) {
+        debugPrint('Accès de l’appareil non coupé : $e');
+        coupe = false;
+      }
       if (!mounted) return;
-      _signaler('Session fermée');
+      _signaler(
+        coupe
+            ? 'Appareil retiré'
+            : 'Session fermée, mais son accès au compte n’a pas pu être coupé.',
+        erreur: !coupe,
+      );
       _recharger();
     } catch (e) {
       _signaler('Fermeture impossible : $e', erreur: true);

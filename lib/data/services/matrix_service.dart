@@ -1036,6 +1036,16 @@ class MatrixService {
       ..sort((a, b) => (b.lastSeenTs ?? 0).compareTo(a.lastSeenTs ?? 0));
   }
 
+  /// Change le mot de passe Matrix sans fermer les sessions ouvertes : celles
+  /// des appareils gardés continuent.
+  Future<void> changerMotDePasse(String ancien, String nouveau) async {
+    await _client!.changePassword(
+      nouveau,
+      oldPassword: ancien,
+      logoutDevices: false,
+    );
+  }
+
   /// Ferme une session à distance.
   ///
   /// Le serveur protège cette opération par une ré-authentification (UIA). On
