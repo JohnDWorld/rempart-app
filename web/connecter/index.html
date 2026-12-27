@@ -9,7 +9,7 @@
     body { margin: 0; min-height: 100vh; display: grid; place-items: center;
       background: #1e3048; color: #e8edf5; font: 17px/1.5 system-ui, sans-serif; }
     main { max-width: 22rem; padding: 2rem; text-align: center; }
-    strong { color: #c9922b; }
+    strong, a { color: #c9922b; }
   </style>
 </head>
 <body>
@@ -19,8 +19,12 @@
   <main>
     <h1>Code de connexion</h1>
     <p>Ouvrez l'application <strong>Rempart</strong> sur un téléphone déjà
-      connecté, puis Paramètres, « Appareils connectés », « Connecter un
-      appareil », et visez le code.</p>
+      connecté, touchez l'icône de QR code en haut de l'accueil, et visez le
+      code.</p>
+    <!-- Adresse « intent » : elle vise l'application même quand Android ne lui
+         a pas confié le lien, et ne porte pas le secret. -->
+    <p><a href="intent://app.rempart-messenger.fr/connecter/#Intent;scheme=https;package=fr.rempart_messenger.app;end">Ouvrir
+      Rempart (Android)</a></p>
   </main>
 </body>
 </html>

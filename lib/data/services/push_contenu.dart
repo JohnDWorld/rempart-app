@@ -65,8 +65,8 @@ Future<ClientEphemere> clientEphemere() async {
     ..syncPresence = PresenceType.offline;
 }
 
-/// Rendu par [apercuDuPush] pour un message déjà lu sur un autre appareil :
-/// rien à afficher, pas même l'avis neutre.
+/// Rendu par [apercuDuPush] pour un message déjà lu sur un autre appareil, ou
+/// un appareil déconnecté : rien à afficher, pas même l'avis neutre.
 const dejaLu = ApercuNotification(titre: '', corps: '');
 
 Future<ApercuNotification?> apercuDuPush({
@@ -127,7 +127,10 @@ Future<ApercuNotification?> _apercuDuPush({
   _pushEnCours++;
   try {
     final client = await (_clientPartage ??= _fermeture.then((_) => ouvrir()));
-    if (!client.isLogged()) return null;
+    // Déconnecté hors ligne, l'appareil reste inscrit sur le serveur, qui
+    // continue de le réveiller : rien à annoncer. Une ouverture ratée, elle,
+    // lève et garde l'avis neutre.
+    if (!client.isLogged()) return dejaLu;
 
     final evenement = await client.getEventByPushNotification(
       PushNotification(roomId: RoomId(roomId), eventId: EventId(eventId)),

@@ -14,7 +14,9 @@ import '../core/plateforme.dart';
 import '../core/utils/derivation_mot_de_passe.dart';
 import '../data/services/bot_gateway_service.dart';
 import '../data/services/brouillons.dart';
+import '../data/services/fichiers_dechiffres.dart';
 import '../data/services/matrix_service.dart';
+import '../data/services/notification_service.dart';
 import '../data/services/push_service.dart';
 import '../data/services/sync_arriere_plan_service.dart';
 import 'connexion_derivee.dart';
@@ -375,6 +377,9 @@ class AuthService {
   Future<void> ensureMatrixSession(User user) async {
     await MatrixService.instance.init();
 
+    // Appareil retiré, déconnexion en cours : surtout ne pas le recréer.
+    if (MatrixService.instance.sessionRetiree) return;
+
     final username = _matrixUsername(user.id);
     final expectedMxid = MatrixService.instance.getFullUserId(username);
 
@@ -486,6 +491,11 @@ class AuthService {
   /// jamais retarder l'arrivée sur l'accueil, ni faire échouer la connexion si
   /// un service est lent ou injoignable.
   void _apresSessionMatrix() {
+    // Lue tant qu'on est en ligne : le SDK l'exige avant tout envoi de
+    // fichier, et sans l'avoir jamais lue, une photo envoyée hors ligne passait
+    // « Non envoyé » aussitôt, sans jamais repartir.
+    unawaited(MatrixService.instance.limiteEnvoi());
+
     // Aligne le nom affiché côté Matrix sur le profil Supabase. Sans lui, le
     // serveur ne connaît que `u_<uuid>`, et tout ce qui lit un nom hors de
     // l'application (notification composée dans l'isolate, bots dans un
@@ -662,6 +672,8 @@ class AuthService {
       debugPrint('Matrix logout error: $e');
     }
 
+    await _effacerLesTraces();
+
     // Déconnexion Supabase
     await _client.auth.signOut();
   }
@@ -717,7 +729,27 @@ class AuthService {
     } catch (e) {
       debugPrint('Suppression: déconnexion Matrix ignorée ($e)');
     }
+    await _effacerLesTraces();
     await _client.auth.signOut();
+  }
+
+  /// Ce qu'un compte laisse hors de la base Matrix, que le SDK vide lui-même :
+  /// ses notifications avec leur texte, les fichiers en attente d'envoi (en
+  /// clair) et son mot de passe Matrix. Best-effort, comme les brouillons.
+  Future<void> _effacerLesTraces() async {
+    for (final effacer in <Future<void> Function()>[
+      NotificationService.instance.effacerTout,
+      MatrixService.instance.effacerEnvois,
+      effacerFichiersDechiffres,
+      if (!estWeb)
+        () => effacerMotsDePasseMatrix(const FlutterSecureStorage()),
+    ]) {
+      try {
+        await effacer();
+      } catch (e) {
+        debugPrint('Déconnexion: traces non effacées ($e)');
+      }
+    }
   }
 
   /// Best-effort : un brouillon qui résiste ne doit pas retenir la
@@ -728,6 +760,14 @@ class AuthService {
     } catch (e) {
       debugPrint('Déconnexion: brouillons non effacés ($e)');
     }
+  }
+}
+
+/// Efface les mots de passe Matrix rangés sur l'appareil, ceux des comptes
+/// passés compris. La connexion suivante relit le sien dans Supabase.
+Future<void> effacerMotsDePasseMatrix(FlutterSecureStorage stockage) async {
+  for (final cle in [...(await stockage.readAll()).keys]) {
+    if (cle.startsWith('matrix_password_')) await stockage.delete(key: cle);
   }
 }
 

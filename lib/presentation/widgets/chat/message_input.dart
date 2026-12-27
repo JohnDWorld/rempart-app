@@ -133,6 +133,9 @@ class _MessageInputState extends State<MessageInput> {
   /// Dernier signal « enregistre » envoyé, `null` hors enregistrement.
   DateTime? _signalVocal;
 
+  /// Le micro n'a pas encore répondu au premier appui.
+  bool _demarrageEnCours = false;
+
   @override
   void dispose() {
     _chrono?.cancel();
@@ -429,8 +432,17 @@ class _MessageInputState extends State<MessageInput> {
   }
 
   Future<void> _demarrerEnregistrement() async {
-    final ok = await EnregistreurVocal.instance.demarrer();
-    if (!mounted) return;
+    if (_demarrageEnCours) return;
+    _demarrageEnCours = true;
+    final ok = await EnregistreurVocal.instance
+        .demarrer()
+        .whenComplete(() => _demarrageEnCours = false);
+    if (!mounted) {
+      // Conversation quittée pendant le démarrage : `dispose` n'a rien vu à
+      // relâcher, le micro resterait pris jusqu'au redémarrage.
+      if (ok) await EnregistreurVocal.instance.annuler();
+      return;
+    }
     if (!ok) {
       // Permission refusée, ou micro indisponible. Le dire : un bouton qui ne
       // répond pas passe pour une panne de Rempart.
@@ -490,11 +502,14 @@ class _MessageInputState extends State<MessageInput> {
   }
 
   Future<void> _terminerEnregistrement() async {
+    // La barre part AVANT l'arrêt du micro : un second appui enverrait le
+    // même vocal deux fois.
+    if (!_enregistre) return;
+    setState(() => _enregistre = false);
     _chrono?.cancel();
     _signalerEnregistrement(actif: false);
     final vocal = await EnregistreurVocal.instance.arreter();
     if (!mounted) return;
-    setState(() => _enregistre = false);
     if (vocal == null) {
       // Trop court : l'appui a glissé, ou on s'est ravisé aussitôt. Rien à
       // envoyer, et rien à reprocher.

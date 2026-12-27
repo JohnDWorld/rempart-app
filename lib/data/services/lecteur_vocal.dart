@@ -39,6 +39,10 @@ class LecteurVocal extends ChangeNotifier {
 
   /// Le vocal armé dans le lecteur.
   String? _cle;
+
+  /// Le dernier vocal demandé. Un téléchargement peut finir après un autre
+  /// appui, ou après la sortie de la conversation : il ne joue alors plus.
+  String? _voulu;
   bool _joue = false;
   Duration _position = Duration.zero;
   String? _enChargement;
@@ -112,6 +116,7 @@ class LecteurVocal extends ChangeNotifier {
       _octets[cle] = octets;
       if (_octets.length > _octetsGardes) _octets.remove(_octets.keys.first);
     }
+    if (_voulu != cle) return false;
     try {
       final lecteur = _lecteurPret;
       // Un seul vocal à la fois : celui qui jouait s'arrête.
@@ -135,11 +140,12 @@ class LecteurVocal extends ChangeNotifier {
 
   /// Lance le vocal de [event], ou le met en pause s'il joue.
   Future<void> basculer(Event event, {required double vitesse}) async {
-    if (joue(cleMedia(event))) {
+    final cle = _voulu = cleMedia(event);
+    if (joue(cle)) {
       await _lecteurPret.pause();
       return;
     }
-    if (!await _armer(event)) return;
+    if (!await _armer(event) || _voulu != cle) return;
     // La vitesse se repose à chaque lecture : selon les plateformes, le
     // lecteur la ramène à 1 en changeant de source.
     await _lecteurPret.setPlaybackRate(vitesse);
@@ -149,6 +155,7 @@ class LecteurVocal extends ChangeNotifier {
   /// Se place dans le vocal de [event], sans lancer la lecture : on peut
   /// vouloir se placer avant d'écouter. S'il joue, il continue de là.
   Future<void> allerA(Event event, Duration cible) async {
+    _voulu = cleMedia(event);
     if (!await _armer(event)) return;
     await _lecteurPret.seek(cible);
     _position = cible;
@@ -162,6 +169,7 @@ class LecteurVocal extends ChangeNotifier {
 
   /// Arrête l'écoute : on quitte la conversation.
   Future<void> arreter() async {
+    _voulu = null;
     if (_cle == null) return;
     _cle = null;
     _position = Duration.zero;

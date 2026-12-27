@@ -289,6 +289,13 @@ class NotificationService {
     await Future.wait(_enVol.toList());
   }
 
+  /// À la déconnexion : plus aucun texte du compte à l'écran. L'écoute, elle,
+  /// reste branchée, elle ne l'est qu'au démarrage (`arreter` la couperait).
+  Future<void> effacerTout() async {
+    await _plugin.cancelAll();
+    await effacerVocaux();
+  }
+
   Future<void> arreter() async {
     PresenceIsolate.surMessage = null;
     await _abonnement?.cancel();

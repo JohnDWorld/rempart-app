@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:matrix/matrix.dart';
 
@@ -55,8 +57,9 @@ Future<bool> executerActionSansApplication({
   required String action,
   required String roomId,
   String? texte,
+  @visibleForTesting Future<Client> Function() ouvrir = clientEphemere,
 }) {
-  return _executerSansApplication(action, roomId, texte)
+  return _executerSansApplication(action, roomId, texte, ouvrir)
       .timeout(const Duration(seconds: 35), onTimeout: () => false);
 }
 
@@ -64,13 +67,19 @@ Future<bool> _executerSansApplication(
   String action,
   String roomId,
   String? texte,
+  Future<Client> Function() ouvrir,
 ) async {
+  // L'appelant annonce « non envoyée » à 35 s, et l'envoi en prend jusqu'à
+  // 20 : passé ce délai d'ouverture, on renonce, sans quoi la réponse partait
+  // après coup, en double de celle qu'on venait de retaper.
+  var tropTard = false;
+  final garde = Timer(const Duration(seconds: 14), () => tropTard = true);
   Client? client;
   try {
-    client = await clientEphemere()
+    client = await ouvrir()
       ..backgroundSync = false;
     await client.init();
-    if (!client.isLogged()) return false;
+    if (!client.isLogged() || tropTard) return false;
     return await executerActionNotification(
       client,
       action: action,
@@ -81,6 +90,7 @@ Future<bool> _executerSansApplication(
     debugPrint('Notification: action impossible ($e)');
     return false;
   } finally {
+    garde.cancel();
     await client?.dispose();
   }
 }

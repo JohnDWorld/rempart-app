@@ -139,6 +139,17 @@ object Maj {
         }
     }
 
+    /** Le service de telechargement dit-il ce transfert termine avec succes ? */
+    fun abouti(context: Context, id: Long): Boolean {
+        val gestionnaire =
+            context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        return gestionnaire.query(DownloadManager.Query().setFilterById(id))?.use {
+            it.moveToFirst() &&
+                it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) ==
+                DownloadManager.STATUS_SUCCESSFUL
+        } ?: false
+    }
+
     /** Verifie le fichier telecharge, puis invite a installer. */
     @Synchronized
     fun terminer(context: Context, fichier: File, empreinte: String) {
@@ -350,6 +361,11 @@ class MajTelecharge : BroadcastReceiver() {
         val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
         val prefs = context.getSharedPreferences(Maj.PREFS, Context.MODE_PRIVATE)
         if (id == -1L || id != prefs.getLong(Maj.CLE_ID, -1L)) return
+
+        // Le recepteur est exporte : n'importe quelle application peut lui
+        // envoyer ce signal. Seul le service de telechargement sait si c'est
+        // fini, et un fichier encore partiel serait efface comme corrompu.
+        if (!Maj.abouti(context, id)) return
 
         val chemin = prefs.getString(Maj.CLE_FICHIER, null) ?: return
         val empreinte = prefs.getString(Maj.CLE_EMPREINTE, "") ?: ""

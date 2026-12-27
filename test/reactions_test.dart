@@ -117,6 +117,34 @@ void main() {
       expect(plan.retirer, [regleBot('@ancien_bot:r')]);
     });
 
+    test('une conversation en sourdine sous la règle de réaction la déplace',
+        () {
+      // La sourdine, posée avant elle, passait derrière : chaque réaction
+      // sonnait dans une conversation que l'on croyait muette.
+      final plan = planReglesReactions(
+        override: ['!neuve:r', regleReactions, '!a:r', '!b:r', '.m.rule.x'],
+        bots: null,
+      );
+      expect(plan.reposerReactions, isTrue);
+      expect(plan.apres, '!b:r');
+    });
+
+    test('règle absente : posée sous les sourdines déjà là', () {
+      final plan =
+          planReglesReactions(override: ['!a:r', '.m.rule.x'], bots: {sindri});
+      expect(plan.apres, '!a:r');
+      expect(plan.placer, [sindri]);
+    });
+
+    test('sourdines au-dessus : rien à déplacer', () {
+      final plan = planReglesReactions(
+        override: ['!a:r', regleReactions],
+        bots: null,
+      );
+      expect(plan.reposerReactions, isFalse);
+      expect(plan.apres, isNull);
+    });
+
     test('liste des bots inconnue : on ne pose ni ne retire rien', () {
       final plan = planReglesReactions(
         override: [regleBot(sindri), regleReactions],

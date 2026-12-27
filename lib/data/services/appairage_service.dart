@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/constants/bot_gateway_constants.dart';
 import '../../core/utils/appairage_crypto.dart';
+import 'matrix_service.dart';
 
 /// Connexion d'un appareil par QR code, sans retaper son mot de passe.
 ///
@@ -121,6 +122,9 @@ class AppairageService {
       final session = jsonDecode(
         utf8.decode(ouvrirPaquet(appairage.secret, paquet)),
       ) as Map<String, dynamic>;
+      // Avant la session : l'accueil ouvre Matrix dès qu'elle existe.
+      MatrixService.instance
+          .annoncerSessionParQr(idSessionMatrix(appairage.secret));
       await _ouvrirSession(session);
       return true;
     }

@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:matrix/matrix.dart';
 import 'package:pointycastle/export.dart' as pc;
 import 'package:rempart_app/core/utils/aes_ctr_en_flux.dart';
+import 'package:rempart_app/core/utils/envois_en_attente.dart';
 import 'package:rempart_app/data/services/fichier_en_flux.dart';
 
 /// AES-CTR en Dart pur : vodozemac, natif, ne se charge pas dans un test.
@@ -222,6 +223,48 @@ void main() {
         aesCtr: aesCtrPc,
       );
       await expectLater(appel, throwsA(isA<MatrixException>()));
+    });
+
+    // Un proxy ne répond pas en Matrix. Ses refus se prenaient pour des
+    // coupures : le document était retenté sans fin et retenait la file du
+    // salon (REMPART-95).
+    Future<Object> refusDuProxy(int code) async {
+      final serveur = MockClient.streaming((r, flux) async {
+        await flux.drain<void>();
+        return http.StreamedResponse(
+          Stream.value(utf8.encode('<html>$code</html>')),
+          code,
+        );
+      });
+      try {
+        await televerserEnFlux(
+          serveur: Uri.parse('https://hs.test'),
+          jeton: 'jeton',
+          fichier: FichierSurDisque(
+            chemin: source.path,
+            taille: donnees.length,
+            name: 'app.apk',
+          ),
+          chiffrer: false,
+          client: serveur,
+        );
+      } catch (e) {
+        return e;
+      }
+      return 'aucune erreur';
+    }
+
+    test('un refus du proxy est définitif, une panne s’attend', () async {
+      for (final code in [400, 403, 413]) {
+        final e = await refusDuProxy(code);
+        expect(estUnePanneReseau(e), isFalse, reason: '$code');
+      }
+      for (final code in [408, 429, 502, 503, 504]) {
+        final e = await refusDuProxy(code);
+        expect(estUnePanneReseau(e), isTrue, reason: '$code');
+      }
+      expect((await refusDuProxy(413) as MatrixException).errcode,
+          'M_TOO_LARGE');
     });
   });
 }

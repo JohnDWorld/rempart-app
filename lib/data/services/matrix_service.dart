@@ -41,6 +41,20 @@ class MatrixService {
   /// Client Matrix (null si non initialisé)
   Client? get client => _client;
 
+  /// Appareil retiré du compte : à l'application de se déconnecter en entier,
+  /// sans quoi la session Supabase rouvrait une session Matrix.
+  void Function()? surSessionRetiree;
+
+  bool get sessionRetiree {
+    final client = _client;
+    return client is ClientRempart && client.sessionRetiree;
+  }
+
+  void sessionRetireeTraitee() {
+    final client = _client;
+    if (client is ClientRempart) client.sessionRetiree = false;
+  }
+
   /// Vérifie si le service est initialisé
   bool get isInitialized => _isInitialized;
 
@@ -132,7 +146,7 @@ class MatrixService {
       // Un message écrit hors ligne attend le réseau au lieu de passer en
       // échec au bout d'une minute (voir `delaiEnvoi`).
       sendTimelineEventTimeout: delaiEnvoi,
-    );
+    )..surSessionRetiree = () => surSessionRetiree?.call();
     _brancherVerifications();
 
     // Restaurer la session précédente si elle existe.
@@ -443,12 +457,60 @@ class MatrixService {
     );
 
     // Se connecter
-    return _client!.login(
+    final idConvenu = attendLeTelephone() && !_idConvenuPris ? _idParQr : null;
+    final reponse = await _client!.login(
       LoginType.mLoginPassword,
       identifier: AuthenticationUserIdentifier(user: username),
       password: password,
+      deviceId: idConvenu,
       initialDeviceDisplayName: nomDeCetAppareil(),
     );
+    // Une seule fois : un identifiant d'appareil ne se réemploie pas.
+    if (idConvenu != null) _idConvenuPris = true;
+    return reponse;
+  }
+
+  /// Session ouverte par QR sur CET appareil : son identifiant est convenu
+  /// avec le téléphone, qui vient la confirmer de lui-même.
+  String? _idParQr;
+  DateTime? _ouverteParQr;
+  bool _idConvenuPris = false;
+
+  void annoncerSessionParQr(String deviceId) {
+    _idParQr = deviceId;
+    _ouverteParQr = DateTime.now();
+    _idConvenuPris = false;
+  }
+
+  /// Vrai tant que le téléphone qui a scanné peut encore venir confirmer.
+  bool attendLeTelephone([Duration delai = const Duration(minutes: 2)]) {
+    final depuis = _ouverteParQr;
+    return depuis != null && DateTime.now().difference(depuis) < delai;
+  }
+
+  /// Vrai si [demande] est la confirmation attendue du téléphone : on l'accepte
+  /// sans rien demander, la décision a été prise là-bas.
+  bool accepteSeule(KeyVerification demande) {
+    if (!attendLeTelephone() ||
+        _client?.deviceID != _idParQr ||
+        demande.userId != _client?.userID) {
+      return false;
+    }
+    _confirmationDemandee = true;
+    return true;
+  }
+
+  /// Depuis le téléphone : confirme la session que l'on vient d'ouvrir par QR,
+  /// dès qu'elle publie ses clés. Rend null si elle n'apparaît pas (appareil
+  /// d'une version d'avant, qui demandera lui-même).
+  Future<KeyVerification?> confirmerSessionParQr(String deviceId) async {
+    for (var essai = 0; essai < 30; essai++) {
+      await _client?.updateUserDeviceKeys();
+      final demande = await verifierAppareil(deviceId);
+      if (demande != null) return demande;
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    return null;
   }
 
   /// Inscription d'un nouvel utilisateur
@@ -553,6 +615,7 @@ class MatrixService {
         await client.request(
           RequestType.PUT,
           chemin(regleReactions),
+          query: {'after': ?plan.apres},
           data: corpsRegleReactions(moi),
         );
       }
@@ -916,6 +979,11 @@ class MatrixService {
   /// l'écran attendait indéfiniment une réponse que rien n'avait demandée.
   Future<KeyVerification?> demanderConfirmationDeSession() async {
     if (_confirmationDemandee || !sessionAConfirmer) return null;
+    // Ouverte par QR : le téléphone vient de lui-même, on lui laisse le temps.
+    if (_client?.deviceID == _idParQr &&
+        attendLeTelephone(const Duration(seconds: 30))) {
+      return null;
+    }
     // Une session qui détient les clés de signature du compte (coffre ouvert
     // par le mot de passe) se signe seule : elle n'a rien à demander, même si
     // sa signature n'est pas encore revenue du serveur.
@@ -1076,6 +1144,13 @@ class MatrixService {
     required String motif,
   }) async {
     await _client?.reportEvent(RoomId(roomId), EventId(eventId), reason: motif);
+  }
+
+  /// Efface les fichiers des envois en attente, gardés en clair à côté de la
+  /// base : la vidange de celle-ci les laissait sur le disque.
+  Future<void> effacerEnvois() async {
+    final base = _client?.database;
+    if (base is BaseRempart) await base.garderSeulement(const {});
   }
 
   /// Déconnexion

@@ -18,14 +18,15 @@ class _Fichier {
 
 /// Un client éphémère réduit à ce que lit `apercuDuPush`.
 class _ClientFactice extends Client {
-  _ClientFactice(this.fichier, {this.lu = false})
+  _ClientFactice(this.fichier, {this.lu = false, this.connecte = true})
       : super('test', database: _BaseFactice());
 
   final _Fichier fichier;
   final bool lu;
+  final bool connecte;
 
   @override
-  bool isLogged() => true;
+  bool isLogged() => connecte;
 
   @override
   Future<Event?> getEventByPushNotification(
@@ -120,6 +121,17 @@ void main() {
       roomId: '!agent:rempart.test',
       eventId: r'$lu',
       ouvrir: () async => _ClientFactice(_Fichier(), lu: true),
+    );
+    expect(identical(apercu, dejaLu), isTrue);
+  });
+
+  // Déconnecté hors ligne, le téléphone reste inscrit sur le serveur, qui
+  // continue de le réveiller (REMPART-95).
+  test('un compte déconnecté ne reçoit pas même l avis neutre', () async {
+    final apercu = await apercuDuPush(
+      roomId: '!agent:rempart.test',
+      eventId: r'$m0',
+      ouvrir: () async => _ClientFactice(_Fichier(), connecte: false),
     );
     expect(identical(apercu, dejaLu), isTrue);
   });

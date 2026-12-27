@@ -19,6 +19,7 @@ import '../../widgets/adaptive/adaptive.dart';
 import '../../widgets/common/logo_rempart.dart';
 import '../../widgets/common/recovery_key_dialog.dart';
 import '../../widgets/conversations/conversation_tile.dart';
+import '../../widgets/settings/connexion_appareil.dart';
 import '../../widgets/settings/verification_appareil.dart';
 
 /// Écran principal affichant la liste des conversations (rooms Matrix)
@@ -148,7 +149,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     // Les clés du compte n'arrivent qu'avec les premières synchronisations :
     // demandées trop tôt, elles sont absentes et la session se croirait à
     // tort seule au monde. On repose donc la question quelques fois.
-    for (var essai = 0; essai < 10; essai++) {
+    for (var essai = 0; essai < 20; essai++) {
       if (!mounted) return;
       final verification = await matrixService.demanderConfirmationDeSession();
       if (verification != null) {
@@ -179,6 +180,13 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
       unawaited(showRecoveryKeyDialog(context, recoveryKey));
     }
   }
+
+  /// Le scanner de connexion, à un appui de l'accueil.
+  Widget _boutonScanner(BuildContext context) => IconButton(
+        icon: const Icon(Icons.qr_code_scanner),
+        tooltip: 'Connecter un appareil',
+        onPressed: () => unawaited(connecterUnAppareil(context)),
+      );
 
   /// Le menu de l'écran, posé à gauche de la recherche.
   ///
@@ -666,7 +674,12 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
         centerTitle: widget.deuxColonnes,
         toolbarHeight: widget.deuxColonnes ? 78 : null,
         title: MarqueRempart(avecSousTitre: widget.deuxColonnes),
-        actions: [if (!widget.deuxColonnes) _boutonMenu(context)],
+        actions: [
+          if (!widget.deuxColonnes) ...[
+            if (!estWeb) _boutonScanner(context),
+            _boutonMenu(context),
+          ],
+        ],
       ),
       body: Column(
         children: [
@@ -684,6 +697,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                   const SizedBox(width: RempartTokens.espaceS),
                   _boutonMenu(context),
                   Expanded(child: _barreRecherche(context)),
+                  if (!estWeb) _boutonScanner(context),
                 ],
               ),
             )

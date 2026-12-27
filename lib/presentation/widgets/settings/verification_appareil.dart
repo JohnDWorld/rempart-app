@@ -101,6 +101,11 @@ class _DialogueVerificationState extends State<_DialogueVerification> {
     final v = widget.verification;
     if (!_franchies.add(v.state)) return;
     switch (v.state) {
+      // Après un QR, le téléphone a déjà décidé : rien à redemander ici.
+      case KeyVerificationState.askAccept:
+        if (!widget.nousAvonsDemande && MatrixService.instance.accepteSeule(v)) {
+          unawaited(v.acceptVerification());
+        }
       case KeyVerificationState.askChoice:
         unawaited(v.continueVerification(matrix.EventTypes.Sas));
       case KeyVerificationState.askSas:

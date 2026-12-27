@@ -109,15 +109,27 @@ Map<String, Object?> corpsRegleBot(String mxid) => {
 /// évalue. Une règle de bot ne tait rien si elle passe APRÈS [regleReactions],
 /// qui aurait déjà décidé de notifier. Or une règle posée sans position monte
 /// en tête : reposer la règle de réaction oblige donc à replacer les bots.
+/// De même, la sourdine d'une conversation (règle au nom du salon, « ! ») ne
+/// tait ses réactions que si elle passe AVANT : la règle de réaction, posée
+/// après elle, sonnait quand même. [apres] dit alors sous quelle sourdine la
+/// remettre.
 /// [bots] à `null` (la passerelle n'a pas encore répondu) : on ne touche à
 /// aucune règle de bot.
-({bool reposerReactions, List<String> placer, List<String> retirer})
-    planReglesReactions({
+({
+  bool reposerReactions,
+  String? apres,
+  List<String> placer,
+  List<String> retirer,
+}) planReglesReactions({
   required List<String> override,
   required Set<String>? bots,
 }) {
   final iReactions = override.indexOf(regleReactions);
-  final reposer = iReactions < 0;
+  final apres = override
+      .skip(iReactions + 1)
+      .where((id) => id.startsWith('!'))
+      .lastOrNull;
+  final reposer = iReactions < 0 || apres != null;
   bool enPlace(String bot) {
     final i = override.indexOf(regleBot(bot));
     return i >= 0 && i < iReactions;
@@ -126,6 +138,7 @@ Map<String, Object?> corpsRegleBot(String mxid) => {
   final attendues = {for (final bot in bots ?? const <String>{}) regleBot(bot)};
   return (
     reposerReactions: reposer,
+    apres: apres,
     placer: [
       for (final bot in bots ?? const <String>{})
         if (reposer || !enPlace(bot)) bot,

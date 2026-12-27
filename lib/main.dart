@@ -20,12 +20,15 @@ import 'data/providers/contenu_notifications.dart';
 import 'data/providers/emoji_jaime.dart';
 import 'data/providers/mode_theme.dart';
 import 'data/providers/taille_texte.dart';
+import 'data/services/fichiers_dechiffres.dart';
 import 'data/services/lien_contact_entrant.dart';
+import 'data/services/matrix_service.dart';
 import 'data/services/notification_service.dart';
 import 'data/services/partage_entrant.dart';
 import 'data/services/presence_isolate.dart';
 import 'data/services/push_service.dart';
 import 'data/services/statut_presence.dart';
+import 'services/auth_service.dart';
 
 /// Argument passé par UnifiedPush quand il relance l'app, fermée, pour lui
 /// remettre une notification poussée.
@@ -84,6 +87,9 @@ Future<void> _demarrer(List<String> args) async {
 
   if (!await amorcer(args)) return;
 
+  // Ce qu'un usage interrompu a laissé en clair sur le disque.
+  await effacerFichiersDechiffres();
+
   // La galerie de photos d'Android, et non l'explorateur de fichiers : par
   // défaut, `image_picker` demande au système un contenu quelconque, que
   // celui-ci confie à « Fichiers ». Le sélecteur de photos retombe de
@@ -104,6 +110,7 @@ Future<void> _demarrer(List<String> args) async {
   );
 
   _ecouterReinitialisation();
+  _ecouterRetraitDeLAppareil();
 
   // Photos, fichiers ou liens confiés par « Partager » depuis une autre
   // application (Android). Relevé dès maintenant : c'est peut-être lui qui a
@@ -145,6 +152,23 @@ Future<void> _demarrer(List<String> args) async {
       child: const RempartApp(),
     ),
   );
+}
+
+/// Retiré depuis « Appareils connectés » : on se déconnecte de tout, compte
+/// compris, et il faudra le mot de passe (ou un QR) pour revenir.
+void _ecouterRetraitDeLAppareil() {
+  MatrixService.instance.surSessionRetiree = () async {
+    // Avant tout : l'écran de connexion peut naître pendant la déconnexion.
+    appareilRetireEnAttente = true;
+    try {
+      await AuthService(Supabase.instance.client).signOut();
+    } catch (e) {
+      // Hors ligne, la session locale est tout de même effacée.
+      debugPrint('Appareil retiré: déconnexion incomplète ($e)');
+    }
+    MatrixService.instance.sessionRetireeTraitee();
+    cleNavigateurRacine.currentContext?.go('/login');
+  };
 }
 
 /// Ouvre l'écran de nouveau mot de passe quand le lien du courriel arrive.

@@ -89,7 +89,17 @@ class EnregistreurVocal {
 
   static final EnregistreurVocal instance = EnregistreurVocal._();
 
-  final _enregistreur = AudioRecorder();
+  AudioRecorder? _micro;
+  AudioRecorder get _enregistreur => _micro ??= AudioRecorder();
+
+  /// Le paquet garde sa minuterie d'amplitude jusqu'à `dispose` : un test la
+  /// rend ainsi, et le suivant repart d'un micro neuf.
+  @visibleForTesting
+  Future<void> libererPourTest() async {
+    final micro = _micro;
+    _micro = null;
+    await micro?.dispose();
+  }
   String? _chemin;
   final _temps = TempsEnregistre(DateTime.now);
 

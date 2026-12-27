@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/router.dart';
 import '../../../core/constants/supabase_constants.dart';
 import '../../../core/plateforme.dart';
 import '../../../core/remplissage_externe.dart';
@@ -36,6 +37,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    if (appareilRetireEnAttente) {
+      appareilRetireEnAttente = false;
+      _errorMessage = 'Cet appareil a été retiré de votre compte.';
+    }
     _preRemplirEmail();
     _arreterRemplissageExterne = ecouterRemplissageExterne(
       surIdentifiant: (valeur) => _remplir(_emailController, valeur),

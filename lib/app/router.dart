@@ -54,6 +54,10 @@ bool reinitialisationEnAttente = false;
 /// réveiller l'application avant que le routeur existe.
 bool lienPerimeEnAttente = false;
 
+/// Vrai quand cet appareil vient d'être retiré du compte et que l'écran de
+/// connexion ne l'a pas encore dit. Posé par `main`, lu par cet écran.
+bool appareilRetireEnAttente = false;
+
 /// Provider pour le router
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(

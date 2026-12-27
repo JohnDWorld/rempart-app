@@ -70,9 +70,9 @@ class _ConnexionQrScreenState extends State<ConnexionQrScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Sur un téléphone où vous êtes déjà connecté, ouvrez '
-                  '« Appareils connectés » puis « Connecter un appareil », et '
-                  'visez ce code. L’appareil photo (Android) y mène aussi.',
+                  'Sur un téléphone où vous êtes déjà connecté, touchez '
+                  'l’icône de QR code en haut de l’accueil, et visez ce code. '
+                  'L’appareil photo (Android) y mène aussi.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium,
                 ),

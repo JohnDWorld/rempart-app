@@ -1,3 +1,4 @@
+import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
 /// Le chiffrement de bout en bout ne tourne pas sur cet appareil.
@@ -53,7 +54,15 @@ class ClientRempart extends Client {
     super.verificationMethods,
     super.sendTimelineEventTimeout,
     super.customImageResizer,
-  }) : super(formatLocalpart: false);
+    this.attenteConfirmation = const Duration(seconds: 5),
+    http.Client? reseau,
+  }) : super(
+          formatLocalpart: false,
+          httpClient: _EnvoiBorne(reseau ?? http.Client()),
+        );
+
+  /// Ce qu'on laisse passer avant de redemander au serveur, après un refus.
+  final Duration attenteConfirmation;
 
   /// Transactions des messages supprimés avant d'être partis.
   ///
@@ -64,6 +73,60 @@ class ClientRempart extends Client {
   /// refusé au point de passage de tout envoi, et ses mises à jour locales
   /// sont écartées.
   final Set<String> annules = {};
+
+  /// Le serveur a refusé le jeton, deux fois : cet appareil a été retiré.
+  /// Vrai dès avant que la base soit vidée, pour que rien ne rouvre une
+  /// session entre-temps ; l'application le remet à faux une fois déconnectée.
+  bool sessionRetiree = false;
+
+  /// Appelé après la vidange qui suit ce refus.
+  void Function()? surSessionRetiree;
+
+  bool _deconnexionVoulue = false;
+
+  @override
+  Future<void> logout() async {
+    _deconnexionVoulue = true;
+    try {
+      await super.logout();
+    } finally {
+      _deconnexionVoulue = false;
+    }
+  }
+
+  @override
+  Future<void> clear({
+    SessionClearReason reason = SessionClearReason.unspecified,
+  }) async {
+    var retiree = false;
+    if (reason == SessionClearReason.unknownToken && !_deconnexionVoulue) {
+      // Rien n'est vidé sur un seul refus : la synchronisation reprend, et
+      // redemandera s'il persiste.
+      if (!await _refusConfirme()) return;
+      retiree = true;
+    }
+    if (retiree) sessionRetiree = true;
+    await super.clear(reason: reason);
+    if (retiree) surSessionRetiree?.call();
+  }
+
+  /// Redemande au serveur à qui est ce jeton. Seul un second `M_UNKNOWN_TOKEN`
+  /// sans `soft_logout` compte : une coupure ou un serveur qui redémarre ne
+  /// doivent pas déconnecter. Une base du serveur restaurée d'avant
+  /// l'ouverture de la session, elle, répond exactement comme un retrait.
+  Future<bool> _refusConfirme() async {
+    await Future<void>.delayed(attenteConfirmation);
+    if (!isLogged()) return false;
+    try {
+      await getTokenOwner();
+      return false;
+    } on MatrixException catch (e) {
+      return e.error == MatrixError.M_UNKNOWN_TOKEN &&
+          e.raw['soft_logout'] != true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<EventId> sendMessage(
@@ -100,6 +163,31 @@ class ClientRempart extends Client {
     }
     return super.handleSync(sync, direction: direction);
   }
+}
+
+/// Le SDK ne borne que la lecture d'une réponse. Sur une connexion figée, un
+/// téléversement n'aboutissait donc jamais : « Préparation » sans fin, et la
+/// file du salon bloquée derrière. Il échoue ici après une minute plus le temps
+/// du fichier à 20 Ko/s, et le SDK le retente comme une coupure.
+class _EnvoiBorne extends http.BaseClient {
+  _EnvoiBorne(this._reseau);
+
+  final http.Client _reseau;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final reponse = _reseau.send(request);
+    if (request is! http.Request ||
+        !request.url.path.endsWith('/_matrix/media/v3/upload')) {
+      return reponse;
+    }
+    return reponse.timeout(
+      Duration(seconds: 60 + request.bodyBytes.length ~/ 20000),
+    );
+  }
+
+  @override
+  void close() => _reseau.close();
 }
 
 /// Un message supprimé avant d'être parti : refusé comme le ferait le

@@ -417,27 +417,29 @@ extension EventHelpers on Event {
       return null;
     }
 
-    final info = content['info'] as Map<String, dynamic>?;
+    // Tout vient de l'expéditeur : `tryGet` rend null sur un type inattendu
+    // là où un `as` levait, et emportait la bulle entière.
+    final info = content.tryGetMap<String, Object?>('info');
     if (info == null) return null;
 
     return MatrixFileInfo(
       // `filename` d'abord : quand un média porte une légende, le corps est
       // la légende, et la vidéo s'intitulait « Gros câlin maman loulou… ».
-      fileName: content['filename'] as String? ??
-          content['body'] as String? ??
+      fileName: content.tryGet<String>('filename') ??
+          content.tryGet<String>('body') ??
           'fichier',
-      mimeType: info['mimetype'] as String?,
-      size: info['size'] as int?,
-      width: info['w'] as int?,
-      height: info['h'] as int?,
-      duration: info['duration'] as int?,
-      thumbnailUrl: info['thumbnail_url'] as String?,
+      mimeType: info.tryGet<String>('mimetype'),
+      size: info.tryGet<int>('size'),
+      width: info.tryGet<int>('w'),
+      height: info.tryGet<int>('h'),
+      duration: info.tryGet<int>('duration'),
+      thumbnailUrl: info.tryGet<String>('thumbnail_url'),
     );
   }
 
   /// URL du fichier attaché (si disponible)
   Uri? get attachmentUrl {
-    final url = content['url'] as String?;
+    final url = content.tryGet<String>('url');
     if (url == null) return null;
     return Uri.tryParse(url);
   }

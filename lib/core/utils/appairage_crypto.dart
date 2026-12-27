@@ -41,6 +41,15 @@ Uint8List _hmac(Uint8List cle, Uint8List message) => Uint8List.fromList(
       crypto.Hmac(crypto.sha256, cle).convert(message).bytes,
     );
 
+/// Identifiant de la session Matrix que prendra l'appareil qui affiche le
+/// code : le téléphone qui l'a scanné la reconnaît ainsi sans qu'on la lui
+/// dise, et la confirme lui-même. Il ne dit rien du secret.
+String idSessionMatrix(Uint8List secret) {
+  final empreinte = _hmac(secret, utf8.encode('rempart-appareil'));
+  final hexa = empreinte.take(8).map((o) => o.toRadixString(16).padLeft(2, '0'));
+  return 'QR${hexa.join().toUpperCase()}';
+}
+
 /// AES-256 en mode compteur, identique des deux côtés.
 ///
 /// Le mode est symétrique : la même fonction chiffre et déchiffre.

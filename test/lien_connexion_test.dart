@@ -28,6 +28,15 @@ void main() {
     expect(nomDepuisLienContact(lien), isNull);
   });
 
+  test('le téléphone et le nouvel appareil conviennent de la session', () {
+    final ici = idSessionMatrix(appairage.secret);
+    // Relu du code scanné, c'est le même.
+    final code = AppairageService.lireCode(lien)!;
+    expect(idSessionMatrix(secretDepuisTexte(code.secret)), ici);
+    expect(ici, matches(r'^QR[0-9A-F]{16}$'));
+    expect(idSessionMatrix(tirerSecret()), isNot(ici));
+  });
+
   test('tout le reste est écarté', () {
     for (final autre in [
       'https://exemple.fr/connecter/#id=a&s=b',

@@ -1294,8 +1294,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// Il vient d'un tiers : le reprendre tel quel permettrait d'écrire ailleurs
   /// que dans le dossier voulu.
   String _nomSur(matrix.Event event) {
-    final brut =
-        (event.content['filename'] ?? event.content['body']) as String?;
+    final brut = event.content.tryGet<String>('filename') ??
+        event.content.tryGet<String>('body');
     final base = (brut ?? '').split(RegExp(r'[/\\]')).last.trim();
     final garde = base.replaceAll(RegExp('[^A-Za-z0-9._ -]'), '').trim();
     if (garde.isEmpty || garde.replaceAll('.', '').isEmpty) {
@@ -1308,7 +1308,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// temporaire. Renvoie null en cas d'échec (le message est déjà affiché).
   Future<File?> _fichierTemporaire(matrix.Event event) async {
     try {
-      final dossier = await getTemporaryDirectory();
+      final dossier = Directory('${(await getTemporaryDirectory()).path}/pieces');
+      await dossier.create(recursive: true);
       final fichier = File('${dossier.path}/${_nomSur(event)}');
       await _telechargerAvecSuivi(event, fichier);
       return fichier;

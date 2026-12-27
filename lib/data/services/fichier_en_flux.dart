@@ -263,7 +263,17 @@ Never _refus(http.BaseResponse reponse, Uint8List corps) {
       throw MatrixException.fromJson(json);
     }
   } on FormatException catch (_) {}
-  throw http.ClientException('HTTP ${reponse.statusCode}', reponse.request?.url);
+  // Pas de réponse Matrix : c'est le proxy qui parle. Son refus (4xx) ne
+  // changera pas en attendant, et le prendre pour une coupure retentait le
+  // fichier sans fin, en retenant tous les messages du salon derrière lui.
+  final code = reponse.statusCode;
+  if (code >= 400 && code < 500 && code != 408 && code != 429) {
+    throw MatrixException.fromJson({
+      'errcode': code == 413 ? 'M_TOO_LARGE' : 'M_UNKNOWN',
+      'error': 'HTTP $code',
+    });
+  }
+  throw http.ClientException('HTTP $code', reponse.request?.url);
 }
 
 /// Requête dont le corps est un flux tiré à la demande : le client HTTP ne
