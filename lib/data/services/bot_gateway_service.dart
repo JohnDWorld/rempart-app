@@ -168,15 +168,22 @@ class BotGatewayService {
     return CreatedBot.fromJson(data);
   }
 
-  /// Met à jour la config riche d'un bot (nom, description, commandes).
+  /// Met à jour la config riche d'un bot (nom, description, commandes) et qui
+  /// peut lui écrire ([acces], [invites]).
   /// Ne passe que les champs non nuls. Renvoie le bot à jour.
   Future<UserBot> setBotConfig(
     String botId, {
     String? name,
     String? description,
     List<BotCommand>? commands,
+    String? acces,
+    List<String>? invites,
   }) async {
-    final body = <String, dynamic>{'bot_id': botId};
+    final body = <String, dynamic>{
+      'bot_id': botId,
+      'acces': ?acces,
+      'invites': ?invites,
+    };
     if (name != null) {
       body['name'] = name;
     }
@@ -244,6 +251,21 @@ class BotGatewayService {
   }
 
   /// Annuaire des bots publics (anonyme). Filtre optionnel par nom.
+  /// Ce qu'un lien de bot mène à voir. `proprietaire` n'est rendu qu'aux
+  /// personnes que ce propriétaire a choisies.
+  Future<({DirectoryBot bot, String? proprietaire})> botLien(
+    String botId,
+  ) async {
+    final data = await _request(
+      'GET',
+      '/v1/botLien?id=${Uri.encodeQueryComponent(botId)}',
+    );
+    return (
+      bot: DirectoryBot.fromJson(data),
+      proprietaire: data['owner'] as String?,
+    );
+  }
+
   Future<List<DirectoryBot>> directory({String query = ''}) async {
     final q = query.trim();
     final path = q.isEmpty
@@ -279,9 +301,12 @@ class BotGatewayService {
     try {
       // Timeout global : la gateway est facultative, elle ne doit jamais figer
       // l'app (ex. appel best-effort au login sur réseau instable).
-      final reponse = await http.Response.fromStream(
-        await client.send(requete),
-      ).timeout(const Duration(seconds: 12));
+      // Sur toute la chaîne : une passerelle qui accepte la connexion sans
+      // répondre bloquait dans `send`, avant que le délai ne commence.
+      final reponse = await client
+          .send(requete)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 12));
       if (reponse.statusCode >= 400) {
         throw BotGatewayException(reponse.statusCode, reponse.body);
       }

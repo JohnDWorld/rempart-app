@@ -169,3 +169,21 @@ String? nomDepuisLienContact(String texte) {
   final nom = normaliserNomUtilisateur(segments[1]);
   return estUnNomCherchable(nom) ? nom : null;
 }
+
+/// Le lien d'un bot, partagé par son propriétaire. Il porte l'identifiant du
+/// bot et non son nom, qu'un autre peut reprendre après suppression. Il ne
+/// donne aucun droit : la passerelle seule décide qui le bot écoute.
+String lienBot(String botId) =>
+    Uri.https(_hoteLienContact, '/bot/$botId').toString();
+
+/// L'identifiant porté par un lien de bot, ou null si ce n'en est pas un. Un
+/// lien de bot abîmé rend une chaîne vide : on le dit au lieu de l'ignorer.
+String? botDepuisLien(String texte) {
+  final uri = Uri.tryParse(texte.trim());
+  if (uri == null || uri.scheme != 'https' || uri.host != _hoteLienContact) {
+    return null;
+  }
+  final segments = uri.pathSegments;
+  if (segments.isEmpty || segments.first != 'bot') return null;
+  return segments.length == 2 ? segments[1] : '';
+}

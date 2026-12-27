@@ -2951,6 +2951,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             _ouvrirFiche(room);
                           } else if (value == 'config' && monBot != null) {
                             unawaited(_configurerBot(monBot));
+                          } else if (value == 'acces' && monBot != null) {
+                            unawaited(
+                              context.push('/my-bots/${monBot.botId}/acces'),
+                            );
                           }
                         },
                         entrees: [
@@ -2975,6 +2979,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             const EntreeMenu(
                               valeur: 'config',
                               libelle: 'Configurer le bot',
+                            ),
+                          if (monBot?.acces != null)
+                            EntreeMenu(
+                              valeur: 'acces',
+                              libelle: 'Qui peut lui écrire',
+                              icone: Icons.how_to_reg_outlined,
                             ),
                         ],
                       ),

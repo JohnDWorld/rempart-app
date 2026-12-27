@@ -10,6 +10,7 @@ import '../presentation/screens/auth/login_screen.dart';
 import '../presentation/screens/auth/mot_de_passe_oublie_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
 import '../presentation/screens/auth/reinitialiser_mot_de_passe_screen.dart';
+import '../presentation/screens/bots/acces_bot_screen.dart';
 import '../presentation/screens/bots/bot_directory_screen.dart';
 import '../presentation/screens/bots/bots_hub_screen.dart';
 import '../presentation/screens/bots/boutique_agents_screen.dart';
@@ -246,6 +247,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/my-bots',
         name: 'my-bots',
         builder: (context, state) => const MyBotsScreen(),
+      ),
+      GoRoute(
+        path: '/my-bots/:botId/acces',
+        name: 'acces-bot',
+        builder: (context, state) =>
+            AccesBotScreen(botId: state.pathParameters['botId']!),
       ),
 
       // Boutique à agents : commander un agent sur mesure

@@ -28,6 +28,10 @@ class LienContactEntrant {
   /// lui-même n'est pas gardé.
   final connexionEnAttente = ValueNotifier<bool>(false);
 
+  /// L'identifiant d'un bot dont le lien est arrivé (vide si le lien est
+  /// abîmé), à proposer dès qu'une session est sûre.
+  final botEnAttente = ValueNotifier<String?>(null);
+
   String? _dernier;
   DateTime? _recuA;
 
@@ -74,6 +78,14 @@ class LienContactEntrant {
     }
     final nom = nomDepuisLienContact(lien);
     if (nom != null) enAttente.value = nom;
+    final bot = botDepuisLien(lien);
+    if (bot != null) botEnAttente.value = bot;
+  }
+
+  String? prendreBot() {
+    final bot = botEnAttente.value;
+    botEnAttente.value = null;
+    return bot;
   }
 
   /// Vrai si un lien de connexion attendait.

@@ -195,6 +195,7 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
       _snack('Modifiez ce bot (Configurer) pour pouvoir le republier.');
       return;
     }
+    if (!bot.isPublic && !await _confirmerPublication(bot)) return;
     setState(() => _busy = true);
     try {
       await ref
@@ -202,7 +203,9 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
           .setBotVisibility(bot.botId, isPublic: !bot.isPublic);
       _snack(
         bot.isPublic
-            ? '${bot.name} est de nouveau privé.'
+            // Retiré de l'annuaire, il répond encore à qui le connaît.
+            ? '${bot.name} est retiré de l’annuaire.'
+                '${bot.acces == null ? '' : ' Pour limiter qui lui écrit : « Qui peut lui écrire ».'}'
             : "${bot.name} est visible dans l'annuaire.",
       );
       _refresh();
@@ -213,6 +216,33 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
         setState(() => _busy = false);
       }
     }
+  }
+
+  /// Publier ouvre le bot à tous : on le dit avant.
+  Future<bool> _confirmerPublication(UserBot bot) async {
+    final ok = await showAdaptiveDialog<bool>(
+      context: context,
+      builder: (context) => DialogueAdaptatif(
+        title: Text('Publier ${bot.name} ?'),
+        content: Text(
+          'Il apparaîtra dans l’annuaire des bots et tout le monde pourra '
+          'lui écrire.'
+          '${bot.acces == 'choisis' ? ' La limite aux personnes choisies sera levée.' : ''}',
+        ),
+        actions: [
+          ActionDialogue(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          ActionDialogue(
+            principale: true,
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Publier'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
   }
 
   /// Ouvre la conversation avec son propre bot.
@@ -422,6 +452,14 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
                               _busy ? null : () => _copierConversation(bot),
                           bot: bot,
                           onConfigure: _busy ? null : () => _configureBot(bot),
+                          onAcces: _busy
+                              ? null
+                              : () async {
+                                  await context.push(
+                                    '/my-bots/${bot.botId}/acces',
+                                  );
+                                  if (mounted) _refresh();
+                                },
                           onRegenerate:
                               _busy ? null : () => _regenerateToken(bot),
                           onToggleVisibility:
@@ -544,6 +582,7 @@ class _BotTile extends StatelessWidget {
     required this.onCopierAdresse,
     required this.onCopierConversation,
     required this.onConfigure,
+    required this.onAcces,
     required this.onRegenerate,
     required this.onToggleVisibility,
     required this.onDelete,
@@ -554,6 +593,7 @@ class _BotTile extends StatelessWidget {
   final VoidCallback? onCopierAdresse;
   final VoidCallback? onCopierConversation;
   final VoidCallback? onConfigure;
+  final VoidCallback? onAcces;
   final VoidCallback? onRegenerate;
   final VoidCallback? onToggleVisibility;
   final VoidCallback? onDelete;
@@ -623,6 +663,8 @@ class _BotTile extends StatelessWidget {
                   onCopierConversation?.call();
                 } else if (value == 'configure') {
                   onConfigure?.call();
+                } else if (value == 'acces') {
+                  onAcces?.call();
                 } else if (value == 'regenerate') {
                   onRegenerate?.call();
                 } else if (value == 'visibility') {
@@ -656,6 +698,12 @@ class _BotTile extends StatelessWidget {
                   libelle: 'Configurer',
                   icone: Icons.tune,
                 ),
+                if (bot.acces != null)
+                  const EntreeMenu(
+                    valeur: 'acces',
+                    libelle: 'Qui peut lui écrire',
+                    icone: Icons.how_to_reg_outlined,
+                  ),
                 // Un agent livré n'est pas publiable : son persona est le
                 // produit de la boutique, et l'ouvrir à l'annuaire ferait
                 // répondre l'agent d'un client à tout le monde, aux frais de

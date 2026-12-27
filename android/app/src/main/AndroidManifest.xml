@@ -96,6 +96,10 @@
                     android:scheme="https"
                     android:host="app.rempart-messenger.fr"
                     android:pathPrefix="/contact/"/>
+                <data
+                    android:scheme="https"
+                    android:host="app.rempart-messenger.fr"
+                    android:pathPrefix="/bot/"/>
                 <!-- Le code de connexion d'un autre appareil, lu par
                      l'appareil photo. -->
                 <data

@@ -16,6 +16,7 @@ import '../../data/services/partage_entrant.dart';
 import '../../data/services/presentation.dart';
 import '../../data/services/update_service.dart';
 import '../widgets/common/invitation_nom_utilisateur.dart';
+import '../widgets/common/proposer_bot.dart';
 import '../widgets/common/proposer_contact.dart';
 import '../widgets/settings/connexion_appareil.dart';
 import '../widgets/settings/mise_a_jour.dart';
@@ -65,6 +66,7 @@ class _AccueilScreenState extends State<AccueilScreen>
     PartageEntrant.instance.enAttente.addListener(_ouvrirPartage);
     // Un lien de contact attend de même : c'est ici qu'une session est sûre.
     LienContactEntrant.instance.enAttente.addListener(_ouvrirContact);
+    LienContactEntrant.instance.botEnAttente.addListener(_ouvrirBot);
     LienContactEntrant.instance.connexionEnAttente
         .addListener(_ouvrirConnexion);
     // Et la conversation d'une notification qui a lancé l'application.
@@ -73,6 +75,7 @@ class _AccueilScreenState extends State<AccueilScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _ouvrirPartage();
       _ouvrirContact();
+      _ouvrirBot();
       _ouvrirConnexion();
       _ouvrirConversation();
     });
@@ -83,6 +86,7 @@ class _AccueilScreenState extends State<AccueilScreen>
     WidgetsBinding.instance.removeObserver(this);
     PartageEntrant.instance.enAttente.removeListener(_ouvrirPartage);
     LienContactEntrant.instance.enAttente.removeListener(_ouvrirContact);
+    LienContactEntrant.instance.botEnAttente.removeListener(_ouvrirBot);
     LienContactEntrant.instance.connexionEnAttente
         .removeListener(_ouvrirConnexion);
     NotificationService.instance.conversationEnAttente
@@ -121,6 +125,14 @@ class _AccueilScreenState extends State<AccueilScreen>
     if (!mounted || LienContactEntrant.instance.enAttente.value == null) return;
     final nom = LienContactEntrant.instance.prendre();
     if (nom != null) unawaited(proposerContact(context, nom));
+  }
+
+  void _ouvrirBot() {
+    if (!mounted || LienContactEntrant.instance.botEnAttente.value == null) {
+      return;
+    }
+    final bot = LienContactEntrant.instance.prendreBot();
+    if (bot != null) unawaited(proposerBot(context, bot));
   }
 
   bool _scanOuvert = false;

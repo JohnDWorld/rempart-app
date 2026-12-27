@@ -8,6 +8,7 @@ import '../../../core/plateforme.dart';
 import '../../../core/utils/nom_utilisateur.dart';
 import '../../../data/models/profile.dart';
 import '../../../data/providers/providers.dart';
+import '../../widgets/common/proposer_bot.dart';
 import '../../widgets/common/proposer_contact.dart';
 import '../../widgets/common/user_avatar.dart';
 import '../../widgets/settings/scanner_qr.dart';
@@ -82,17 +83,24 @@ class _NewChatScreenState extends ConsumerState<NewChatScreen> {
   }
 
   /// Scanne le code QR d'une personne (« Mon code QR » dans ses paramètres)
-  /// et propose de lui écrire.
+  /// ou d'un bot, et propose de lui écrire.
   Future<void> _scannerCode() async {
     final texte = await scannerTexteQr(
       context,
       titre: 'Scanner un code',
-      consigne: 'Visez le code de la personne : il est dans ses paramètres, '
-          'sous « Mon code QR ».',
-      accepter: (texte) => nomDepuisLienContact(texte) != null,
+      consigne: 'Visez le code de la personne (« Mon code QR » dans ses '
+          'paramètres) ou celui d’un bot.',
+      accepter: (texte) =>
+          nomDepuisLienContact(texte) != null || botDepuisLien(texte) != null,
     );
-    final nom = texte == null ? null : nomDepuisLienContact(texte);
-    if (nom == null || !mounted) return;
+    if (texte == null || !mounted) return;
+    final bot = botDepuisLien(texte);
+    if (bot != null) {
+      await proposerBot(context, bot, remplacer: true);
+      return;
+    }
+    final nom = nomDepuisLienContact(texte);
+    if (nom == null) return;
     await proposerContact(context, nom, remplacer: true);
   }
 

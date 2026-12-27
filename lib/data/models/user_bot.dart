@@ -17,6 +17,8 @@ class UserBot {
     this.managed = false,
     this.moderationReason = '',
     this.createdAt,
+    this.acces,
+    this.invites = const <String>[],
   });
 
   factory UserBot.fromJson(Map<String, dynamic> json) => UserBot(
@@ -30,6 +32,10 @@ class UserBot {
         managed: (json['managed'] as bool?) ?? false,
         moderationReason: (json['moderation_reason'] as String?) ?? '',
         createdAt: json['created_at'] as int?,
+        acces: json['acces'] as String?,
+        invites: ((json['invites'] as List<dynamic>?) ?? const <dynamic>[])
+            .whereType<String>()
+            .toList(),
       );
 
   /// Identifiant interne du bot.
@@ -64,6 +70,14 @@ class UserBot {
 
   /// Date de création (epoch secondes), si fournie.
   final int? createdAt;
+
+  /// Qui peut écrire au bot : `tous`, ou `choisis` (le propriétaire et les
+  /// [invites]). Nul quand le réglage n'existe pas : agent qui tient son
+  /// propre compte, ou passerelle qui ne le connaît pas encore.
+  final String? acces;
+
+  /// Identifiants Rempart des personnes choisies.
+  final List<String> invites;
 }
 
 /// Parse la liste de commandes renvoyée par la gateway (`[{command, description}]`).
