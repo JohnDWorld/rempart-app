@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as flutter_vod;
 import 'package:matrix/matrix.dart';
@@ -9,6 +11,7 @@ import '../../core/constants/matrix_constants.dart';
 import '../../core/utils/apercu_notification.dart';
 import '../../core/utils/demandes.dart';
 import '../models/matrix_extensions.dart';
+import 'base_rempart.dart';
 import 'client_rempart.dart';
 import 'vocal_notification.dart';
 
@@ -47,12 +50,17 @@ Future<ClientEphemere> clientEphemere() async {
   final base = await openDatabase(
     '${dossier.path}/${MatrixConstants.applicationName}.db',
   );
+  // La base de l'application, et non celle du SDK seule : cette
+  // synchronisation aussi écrirait un jeton de pagination récent.
+  final matrixDb = BaseRempart(
+    MatrixConstants.applicationName,
+    dossier: Directory('${dossier.path}/envois'),
+    database: base,
+  );
+  await matrixDb.open();
   return ClientEphemere(
     MatrixConstants.applicationName,
-    database: await MatrixSdkDatabase.init(
-      MatrixConstants.applicationName,
-      database: base,
-    ),
+    database: matrixDb,
     // Une minute par défaut : bien plus que ce qu'Android laisse à une
     // application réveillée en arrière-plan avant de geler son processus.
     // Une réponse sans réseau restait alors en suspens, sans l'avis d'échec

@@ -425,7 +425,8 @@ class _MyBotsScreenState extends ConsumerState<MyBotsScreen> {
                     Text(
                       'Créez un bot piloté par VOTRE agent externe. Le bot est '
                       'hébergé par Rempart ; vous recevez un token pour brancher '
-                      'votre agent. Conversations non chiffrées.',
+                      'votre agent. Un bot créé ici ne chiffre pas ses '
+                      'conversations.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: Theme.of(context).colorScheme.outline,
                           ),

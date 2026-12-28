@@ -323,7 +323,9 @@ class NotificationService {
     // ne jamais y demander d'autorisation.
     await init(demanderAutorisation: false);
     if (eventId == null) return;
-    if (roomId != null && roomId == roomOuverte) return;
+    // À l'écran seulement, comme `_notifier` : quittée conversation ouverte, elle
+    // se taisait, et une synchronisation gelée n'annonçait jamais le message.
+    if (roomId != null && roomId == roomOuverte && auPremierPlan) return;
 
     // Application vivante : c'est sa boucle de sync qui livre l'événement
     // déchiffré à `_notifier`, qui notifiera mieux et plus vite. Surtout, poursuivre

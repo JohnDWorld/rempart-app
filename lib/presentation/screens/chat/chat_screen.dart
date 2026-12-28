@@ -42,6 +42,7 @@ import '../../../data/services/compression_image.dart';
 import '../../../data/services/compression_video.dart';
 import '../../../data/services/enregistreur_vocal.dart';
 import '../../../data/services/fichier_en_flux.dart';
+import '../../../data/services/fil_stable.dart';
 import '../../../data/services/lecteur_vocal.dart';
 import '../../../data/services/lecture_voix.dart';
 import '../../../data/services/matrix_service.dart' show EnvoiInterrompu;
@@ -114,6 +115,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   // seul moment où il faut aller en chercher davantage.
   final _itemPositionsListener = ItemPositionsListener.create();
   final _searchController = TextEditingController();
+  final _focusRecherche = FocusNode();
 
   /// Le texte de la barre de saisie : le brouillon laissé ici, ou un lien
   /// partagé seul, et ce qu'on a tapé devient la légende d'une pièce jointe.
@@ -140,7 +142,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _echecHistorique = false;
 
   /// Pages d'affilée qui n'ont rien ajouté à l'écran (réactions, corrections).
-  /// Au-delà de la borne, on cesse de les enchaîner tout seul.
+  /// Au-delà de la borne, on cesse de les enchaîner tout seul. Une page de
+  /// messages déjà connus, dont le jeton recule, n'en est pas.
   int _pagesVides = 0;
   static const _pagesVidesMax = 10;
   static const _nonLisibles =
@@ -165,6 +168,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// est, et nombre de ceux retenus depuis (voir [filRetenu]).
   Set<String>? _connus;
   int _retenus = 0;
+
+  /// Ce salon attend sa réparation : un message peut y manquer (REMPART-115).
+  late final _reparation = ref.read(matrixServiceProvider).reparationFil;
+  bool _aReparer = false;
 
   /// Messages chiffrés déjà retentés pendant la recherche en cours.
   final _retentes = <String>{};
@@ -228,6 +235,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       this,
     );
     _itemPositionsListener.itemPositions.addListener(_surDefilement);
+    _reparation?.restants.addListener(_surReparation);
+    _aReparer = _attendReparation();
     _initTimeline();
     _arreterFichiersEntrants = ecouterFichiersEntrants(
       surFichiers: (lecture) => unawaited(_accueillirFichiersEntrants(lecture)),
@@ -248,11 +257,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     unawaited(LecteurVocal.instance.arreter());
     unawaited(LectureVoix.instance.arreter());
     _itemPositionsListener.itemPositions.removeListener(_surDefilement);
+    _reparation?.restants.removeListener(_surReparation);
     _retour.dispose();
     _arreterFichiersEntrants();
     _finSurvol?.cancel();
     _highlightTimer?.cancel();
     _searchController.dispose();
+    _focusRecherche.dispose();
     // Sortie de la conversation : le texte commencé est déjà retenu, il ne
     // reste qu'à l'écrire sur l'appareil.
     _saisie.removeListener(_surSaisie);
@@ -261,6 +272,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _focusSaisie.dispose();
     _timeline?.cancelSubscriptions();
     super.dispose();
+  }
+
+  bool _attendReparation() =>
+      _reparation?.restants.value
+          .contains(matrix.RoomId(widget.conversationId)) ??
+      false;
+
+  void _surReparation() {
+    final attend = _attendReparation();
+    if (!mounted || attend == _aReparer) return;
+    setState(() => _aReparer = attend);
+    if (attend) return;
+    if (_reparation!.completes.contains(matrix.RoomId(widget.conversationId))) {
+      unawaited(_rouvrirLeFil());
+    } else if ((_timeline?.events.length ?? 0) < 20) {
+      unawaited(_chargerPlusHistorique());
+    }
+  }
+
+  /// La liste gardée vient d'être complétée : le fil ouvert est à relire.
+  Future<void> _rouvrirLeFil() async {
+    _timeline?.cancelSubscriptions();
+    await _initTimeline();
+    await _revenirEnBas();
   }
 
   /// Ce que la barre de saisie porte à l'ouverture.
@@ -331,6 +366,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _ouvrirRecherche() {
     setState(() => _isSearching = true);
+    // `autofocus` ne suffit pas : avec l'accessibilité, le navigateur a donné le
+    // focus à la loupe, réutilisée pour « Fermer la recherche ».
+    _focusRecherche.requestFocus();
   }
 
   void _fermerRecherche() {
@@ -734,6 +772,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           unawaited(_marquerCommeLu());
         },
       );
+      stabiliserFil(timeline);
 
       debugPrint(
         'ChatScreen: timeline loaded, events count = ${timeline.events.length}',
@@ -749,7 +788,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
 
       // Charger l'historique si la timeline est vide ou a peu de messages
-      if (timeline.events.length < 20) {
+      if (_aReparer) {
+        // Demander de l'historique pendant la réparation la ferait
+        // recommencer : il le sera après, au besoin.
+        unawaited(_reparation!.reparer(dAbord: room.id));
+      } else if (timeline.events.length < 20) {
         debugPrint('ChatScreen: requesting more history...');
         try {
           await timeline.requestHistory(historyCount: 50);
@@ -2476,9 +2519,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _echecHistorique = false;
     });
     final avant = _messages().length;
+    final recus = timeline.events.length;
+    final jeton = timeline.room.prev_batch;
     try {
       await timeline.requestHistory(historyCount: 50);
-      _pagesVides = _messages().length > avant ? 0 : _pagesVides + 1;
+      if (_messages().length > avant) {
+        _pagesVides = 0;
+      } else if (timeline.events.length > recus ||
+          timeline.room.prev_batch == jeton) {
+        _pagesVides++;
+      }
       debugPrint(
         'ChatScreen: historique chargé, events = ${timeline.events.length}',
       );
@@ -2998,7 +3048,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             child: _isSearching
                                 ? TextField(
                                     controller: _searchController,
-                                    autofocus: true,
+                                    focusNode: _focusRecherche,
                                     textInputAction: TextInputAction.search,
                                     onChanged: _surRecherche,
                                     decoration: const InputDecoration(
@@ -3111,7 +3161,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                   child: _isSearching
                       ? _bandeauRecherche(theme, events.length)
-                      : EncryptionBanner(room: room, avecFond: false),
+                      : _aReparer
+                          ? _bandeauReparation(theme)
+                          : EncryptionBanner(room: room, avecFond: false),
                 ),
               ),
             ],
@@ -3234,6 +3286,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   /// Bandeau de recherche : ce qui est trouvé, jusqu'où on a lu, et de quoi
   /// arrêter la lecture de l'historique (ou la reprendre).
+  Widget _bandeauReparation(ThemeData theme) => SizedBox(
+        height: _hauteurBandeau,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.sync_problem, size: 14),
+            const SizedBox(width: RempartTokens.espaceXs),
+            Flexible(
+              child: Text(
+                'Des messages peuvent manquer, vérification en attente',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall,
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget _bandeauRecherche(ThemeData theme, int nbResultats) {
     final etat = _etatRecherche;
     final arretable =

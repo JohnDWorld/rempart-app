@@ -181,6 +181,20 @@ void main() {
     expect(salon.demandes, greaterThan(avant));
   });
 
+  // Après un redémarrage avec un jeton récent en base, le serveur rend des
+  // pages de messages déjà connus : le jeton recule, rien ne s'ajoute.
+  testWidgets('des pages déjà connues ne comptent pas dans la borne',
+      (tester) async {
+    final salon = await _ouvrir(tester);
+    salon.suite = () async {
+      // ignore: invalid_use_of_internal_member
+      salon.prev_batch = 't${salon.demandes}';
+      if (salon.demandes == 25) salon.reste = false;
+    };
+    await _remonter(tester);
+    expect(salon.demandes, 25);
+  });
+
   testWidgets('une première page sans rien à montrer demande la suite',
       (tester) async {
     final salon = await _ouvrir(tester, recents: 0, anciens: 0);

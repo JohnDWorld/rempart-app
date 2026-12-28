@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -7,6 +9,7 @@ import 'package:rempart_app/data/providers/providers.dart';
 import 'package:rempart_app/data/services/client_rempart.dart';
 import 'package:rempart_app/data/services/matrix_service.dart';
 import 'package:rempart_app/data/services/partage_entrant.dart';
+import 'package:rempart_app/data/services/reparation_fil.dart';
 import 'package:rempart_app/presentation/screens/chat/chat_screen.dart';
 
 /// Le service Matrix réduit à ce qu'un essai redéfinit.
@@ -21,6 +24,9 @@ class ServiceFactice implements MatrixService {
 
   @override
   Future<int?> limiteEnvoi() async => null;
+
+  @override
+  ReparationFil? reparationFil;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -46,6 +52,10 @@ class FilFactice implements Timeline {
 
   @override
   final List<Event> events;
+
+  @override
+  // ignore: cancel_subscriptions
+  StreamSubscription<String>? sessionIdReceivedSub;
 
   @override
   bool get canRequestHistory => false;

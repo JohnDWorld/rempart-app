@@ -250,7 +250,63 @@ class ClientRempart extends Client {
         return;
       }
     }
+    if (direction == Direction.b) {
+      return runZoned(
+        () => super.handleSync(sync, direction: direction),
+        zoneValues: {remonteeDeLHistorique: true},
+      );
+    }
     return super.handleSync(sync, direction: direction);
+  }
+
+  /// `Room.requestHistory` lit son jeton, attend la page, puis la colle au
+  /// bout du fil et garde le jeton qu'elle rend. Si une synchronisation trouée
+  /// passait entre-temps, l'ancienne page se rangeait sous les nouveaux
+  /// messages et ceux d'entre-deux n'étaient plus jamais demandés
+  /// (REMPART-115). La page est alors redemandée depuis le nouveau jeton.
+  @override
+  Future<GetRoomEventsResponse> getRoomEvents(
+    RoomId roomId,
+    Direction dir, {
+    String? from,
+    String? to,
+    int? limit,
+    String? filter,
+  }) async {
+    final suiteDuFil = dir == Direction.b &&
+        from != null &&
+        from == getRoomById(roomId)?.prev_batch;
+    final base = database;
+    // Ajoutée au bout d'une liste à moitié réécrite, la page s'y glisserait
+    // au milieu.
+    if (suiteDuFil && base is EcrituresSuivies) {
+      await base.reecritures[roomId];
+    }
+    final page = await super.getRoomEvents(
+      roomId,
+      dir,
+      from: from,
+      to: to,
+      limit: limit,
+      filter: filter,
+    );
+    if (!suiteDuFil) return page;
+    // La synchronisation en cours d'écriture peut être celle qui troue le fil.
+    if (base is EcrituresSuivies) {
+      while (base.ecrituresEnCours > 0) {
+        await base.transaction(() async {});
+      }
+    }
+    final jeton = getRoomById(roomId)?.prev_batch;
+    if (jeton == null || jeton == from) return page;
+    return getRoomEvents(
+      roomId,
+      dir,
+      from: jeton,
+      to: to,
+      limit: limit,
+      filter: filter,
+    );
   }
 }
 

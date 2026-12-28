@@ -49,8 +49,9 @@ class BotsHubScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              'Les conversations avec un bot ne sont pas chiffrées : '
-              'le bot lit vos messages pour y répondre.',
+              'Un bot lit vos messages pour y répondre. La conversation '
+              "n'est chiffrée que si son agent tient ses propres clés : "
+              'son en-tête le dit.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.outline,
               ),

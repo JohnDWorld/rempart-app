@@ -192,7 +192,7 @@ class _NewChatScreenState extends ConsumerState<NewChatScreen> {
               },
             ),
 
-            // Parler à un bot (conversation non chiffrée)
+            // Parler à un bot
             CupertinoListTile(
               leading: Container(
                 width: 40,
@@ -209,7 +209,7 @@ class _NewChatScreenState extends ConsumerState<NewChatScreen> {
                 ),
               ),
               title: const Text('Parler à un bot'),
-              subtitle: const Text('Non chiffré'),
+              subtitle: const Text('Chiffré si le bot le permet'),
               trailing: const CupertinoListTileChevron(),
               onTap: () {
                 context.push('/bots');
@@ -326,7 +326,7 @@ class _NewChatScreenState extends ConsumerState<NewChatScreen> {
             },
           ),
 
-          // Parler à un bot (conversation non chiffrée)
+          // Parler à un bot
           ListTile(
             leading: CircleAvatar(
               backgroundColor: Theme.of(context).colorScheme.primaryContainer,
@@ -336,7 +336,7 @@ class _NewChatScreenState extends ConsumerState<NewChatScreen> {
               ),
             ),
             title: const Text('Parler à un bot'),
-            subtitle: const Text('Non chiffré'),
+            subtitle: const Text('Chiffré si le bot le permet'),
             onTap: () {
               context.push('/bots');
             },

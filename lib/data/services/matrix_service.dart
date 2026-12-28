@@ -29,6 +29,7 @@ import 'enregistrement_photos.dart';
 import 'fichier_en_flux.dart';
 import 'notification_service.dart';
 import 'preferences_compte.dart';
+import 'reparation_fil.dart';
 import 'statut_presence.dart';
 
 /// Service pour la gestion de la connexion et des opérations Matrix
@@ -90,6 +91,26 @@ class MatrixService {
     // même erreur au lieu de tenter à nouveau.
     unawaited(future.catchError((Object _) => _initialisation = null));
     return future;
+  }
+
+  /// Les fils troués avant REMPART-115, réparés une fois (voir
+  /// [ReparationFil]).
+  ReparationFil? reparationFil;
+
+  Future<void> _preparerReparation(Client client) async {
+    final reparation = ReparationFil(client);
+    try {
+      await reparation.preparer();
+    } catch (e) {
+      // Rien ne doit empêcher l'application de démarrer : au prochain.
+      debugPrint('Matrix: réparation du fil non préparée ($e)');
+      return;
+    }
+    reparationFil = reparation;
+    // Un sync reçu dit que le serveur répond.
+    client.onSync.stream.listen((_) => unawaited(reparation.reparer()));
+    client.onCacheCleared.stream
+        .listen((_) => unawaited(reparation.oublier()));
   }
 
   Future<void> _init() async {
@@ -166,6 +187,8 @@ class MatrixService {
     );
 
     _isInitialized = true;
+
+    await _preparerReparation(_client!);
 
     // Les capacités du serveur sont mises en cache **3 jours** par le SDK, sur
     // disque. Après une mise à jour du serveur, l'app continue donc de croire
@@ -468,6 +491,8 @@ class MatrixService {
       deviceId: idConvenu,
       initialDeviceDisplayName: nomDeCetAppareil(),
     );
+    // Une session neuve n'a aucun fil troué.
+    await reparationFil?.oublier();
     // Une seule fois : un identifiant d'appareil ne se réemploie pas.
     if (idConvenu != null) _idConvenuPris = true;
     return reponse;
@@ -1660,7 +1685,7 @@ class MatrixService {
   /// chiffrement. Le serveur garderait alors la photo lisible, même si le
   /// message qui la décrit n'est jamais parti.
   void _exigerChiffrement(Room room) {
-    if (room.encrypted && !_client!.encryptionEnabled) {
+    if (room.encrypted && !room.client.encryptionEnabled) {
       throw ChiffrementIndisponible();
     }
   }
@@ -1953,7 +1978,8 @@ class MatrixService {
       }
     }
 
-    final chiffrer = room.encrypted && client.fileEncryptionEnabled;
+    _exigerChiffrement(room);
+    final chiffrer = room.encrypted;
     final chiffre = chiffrer ? await fichier.encrypt() : null;
     final vignetteChiffree =
         chiffrer && vignette != null ? await vignette.encrypt() : null;
@@ -2005,11 +2031,12 @@ class MatrixService {
     if (limite != null && fichier.size > limite) {
       throw FileTooBigMatrixException(fichier.size, limite);
     }
+    _exigerChiffrement(room);
     final (url, chiffre) = await televerserEnFlux(
       serveur: client.homeserver!,
       jeton: client.accessToken!,
       fichier: fichier,
-      chiffrer: room.encrypted && client.fileEncryptionEnabled,
+      chiffrer: room.encrypted,
       progression: progression == null
           ? null
           : (envoyes) => progression(envoyes, fichier.size),
@@ -2174,6 +2201,14 @@ class MatrixService {
     final txid = message.transactionId ?? message.eventId;
     if ((client as ClientRempart).estAnnule(txid)) return;
     final contenu = message.content;
+    Future<Event> poser(EventStatus statut) => _poserEnAttente(
+          room,
+          txid,
+          contenu,
+          unsigned: message.unsigned ?? const {},
+          statut: statut,
+          date: message.originServerTs,
+        );
 
     // Un document en flux : chiffré et téléversé depuis sa copie, en
     // attendant le réseau aussi longtemps qu'il le faut.
@@ -2182,14 +2217,6 @@ class MatrixService {
       final extra = Map<String, dynamic>.from(
         message.unsigned?['extra_content'] as Map? ?? const {},
       );
-      Future<Event> poser(EventStatus statut) => _poserEnAttente(
-            room,
-            txid,
-            contenu,
-            unsigned: message.unsigned ?? const {},
-            statut: statut,
-            date: message.originServerTs,
-          );
       await poser(EventStatus.sending);
       Map<String, dynamic> aEnvoyer;
       while (true) {
@@ -2230,6 +2257,14 @@ class MatrixService {
       MessageTypes.File,
     }.contains(message.messageType);
     if (media && contenu['url'] == null && contenu['file'] == null) {
+      // `sendAgain` téléverserait le fichier en clair : seul le message qui
+      // suit serait refusé.
+      try {
+        _exigerChiffrement(room);
+      } on ChiffrementIndisponible {
+        await poser(EventStatus.error);
+        rethrow;
+      }
       await enEchec(message).sendAgain();
       return;
     }
