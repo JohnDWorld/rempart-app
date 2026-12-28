@@ -130,6 +130,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// Vrai pendant une demande d'historique, pour ne pas en lancer dix.
   bool _chargementHistorique = false;
 
+  /// Bulles à l'écran, l'unité de la liste et de ses positions : un album de
+  /// dix photos en fait une seule. Comparée à un nombre de messages, la
+  /// position n'atteignait jamais le haut, et la suite n'était plus demandée
+  /// (REMPART-111).
+  int _bulles = 0;
+
+  /// La dernière demande a échoué : la suite se redemande à la main.
+  bool _echecHistorique = false;
+
+  /// Pages d'affilée qui n'ont rien ajouté à l'écran (réactions, corrections).
+  /// Au-delà de la borne, on cesse de les enchaîner tout seul.
+  int _pagesVides = 0;
+  static const _pagesVidesMax = 10;
+  static const _nonLisibles =
+      'Les messages plus anciens ne sont pas lisibles sur cet appareil';
+
   /// Le message le plus récent est à l'écran : le panneau d'un agent se
   /// déplie, il se replie quand on remonte l'historique.
   bool _auBasDuFil = true;
@@ -452,6 +468,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         [];
   }
 
+  /// Des messages chargés ne sont pas montrés faute de pouvoir les lire.
+  bool _messagesMasques() {
+    final rejointLe = _rejointLe();
+    return _timeline?.events.any(
+          (e) => _illisibleAvantArrivee(e, rejointLe),
+        ) ??
+        false;
+  }
+
   /// Instant où l'on a rejoint la conversation, ou `null` si l'événement
   /// d'arrivée n'est pas dans l'historique chargé.
   ///
@@ -587,7 +612,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _sauterAId(String eventId) async {
     // L'index est celui du fil complet, pas de la liste filtrée.
-    final index = _messages().indexWhere((e) => e.eventId == eventId);
+    final index = grouperParAlbum(_messages())
+        .indexWhere((groupe) => groupe.any((e) => e.eventId == eventId));
     _connus = null;
     _fermerRecherche();
     if (index < 0) return;
@@ -2426,11 +2452,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (auBas != _auBasDuFil) setState(() => _auBasDuFil = auBas);
     if (!_isSearching) _retenirOuLiberer(positions);
     if (_isSearching || _chargementHistorique) return;
+    if (_echecHistorique || _pagesVides >= _pagesVidesMax) return;
     if (positions.isEmpty) return;
     final plusAncienVisible = positions
         .map((p) => p.index)
         .reduce((a, b) => a > b ? a : b);
-    if (plusAncienVisible >= _messages().length - 5) {
+    if (plusAncienVisible >= _bulles - 5) {
       unawaited(_chargerPlusHistorique());
     }
   }
@@ -2444,15 +2471,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         !timeline.canRequestHistory) {
       return false;
     }
-    setState(() => _chargementHistorique = true);
+    setState(() {
+      _chargementHistorique = true;
+      _echecHistorique = false;
+    });
+    final avant = _messages().length;
     try {
       await timeline.requestHistory(historyCount: 50);
+      _pagesVides = _messages().length > avant ? 0 : _pagesVides + 1;
       debugPrint(
         'ChatScreen: historique chargé, events = ${timeline.events.length}',
       );
       return true;
     } catch (e) {
       debugPrint("ChatScreen: erreur de chargement d'historique: $e");
+      _echecHistorique = true;
       return false;
     } finally {
       if (mounted) setState(() => _chargementHistorique = false);
@@ -2489,14 +2522,66 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // Les photos d'un même envoi se rassemblent en une bulle. Calculé ici, une
     // fois par construction du fil, et non dans chaque tuile : le groupe d'un
     // message dépend de ses voisins.
+    final groupes = grouperParAlbum(events);
+    _bulles = groupes.length;
     return _buildEcran(
       room,
       events,
-      grouperParAlbum(events),
+      groupes,
       currentUserId,
       // Sur tout le fil chargé, pas seulement les résultats d'une recherche :
       // la réponse n'y figure pas forcément.
       reponsesAuxBoutons(messages, currentUserId),
+    );
+  }
+
+  /// Ce qui est au-dessus du message le plus ancien : la suite en cours, à
+  /// redemander, ou le début. Jamais une fin muette.
+  Widget _hautDuFil() {
+    final timeline = _timeline!;
+    if (_chargementHistorique) {
+      return const Padding(
+        padding: EdgeInsets.all(RempartTokens.espaceM),
+        child: Center(child: CircularProgressIndicator.adaptive()),
+      );
+    }
+    void charger() {
+      _pagesVides = 0;
+      unawaited(_chargerPlusHistorique());
+    }
+
+    final theme = Theme.of(context);
+    Text note(String texte) => Text(
+      texte,
+      textAlign: TextAlign.center,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.all(RempartTokens.espaceS),
+      child: Column(
+        children: [
+          if (_echecHistorique) ...[
+            note('Messages plus anciens non chargés'),
+            TextButton(onPressed: charger, child: const Text('Réessayer')),
+          ] else if (timeline.canRequestHistory)
+            TextButton(
+              onPressed: charger,
+              child: const Text('Charger les messages plus anciens'),
+            )
+          else if (_messagesMasques())
+            note(_nonLisibles)
+          else
+            note(
+              timeline.events.any(
+                    (e) => e.type == matrix.EventTypes.RoomCreate,
+                  )
+                  ? 'Début de la conversation'
+                  : 'Les messages plus anciens ne sont pas disponibles',
+            ),
+        ],
+      ),
     );
   }
 
@@ -2544,7 +2629,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           ? const Center(
                               child: CircularProgressIndicator.adaptive(),
                             )
-                          : events.isEmpty
+                          : events.isEmpty &&
+                                (_isSearching || !_timeline!.canRequestHistory)
                           ? (_isSearching
                                 // Sous l'en-tête, qui couvrait l'icône sur un
                                 // petit écran clavier ouvert.
@@ -2590,8 +2676,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 top: hauteurEntete + RempartTokens.espaceS,
                                 bottom: RempartTokens.espaceS,
                               ),
-                              itemCount: groupes.length,
+                              // Hors recherche, un élément de plus coiffe le
+                              // fil : ce qu'il reste au-dessus.
+                              itemCount:
+                                  groupes.length + (_isSearching ? 0 : 1),
                               itemBuilder: (context, index) {
+                                if (index == groupes.length) {
+                                  return _hautDuFil();
+                                }
                                 // Les médias d'un même envoi tiennent dans une seule
                                 // bulle : le premier porte le groupe, les autres
                                 // l'accompagnent.
@@ -2703,9 +2795,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 // message plus ancien est à l'index suivant, et le
                                 // séparateur se place au-dessus de la bulle.
                                 if (_isSearching) return bulle;
-                                final precedent = index == events.length - 1
+                                final precedent = index == groupes.length - 1
                                     ? null
-                                    : events[index + 1];
+                                    : groupes[index + 1].first;
                                 final nouveauJour =
                                     precedent == null ||
                                     !_memeJour(
@@ -3537,6 +3629,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final isIOS = estIOS;
     final brightness = Theme.of(context).brightness;
     final isDark = brightness == Brightness.dark;
+    final masques = _messagesMasques();
 
     return Center(
       child: Column(
@@ -3551,7 +3644,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            'Aucun message',
+            masques ? 'Aucun message lisible' : 'Aucun message',
             style: isIOS
                 ? TextStyle(
                     fontSize: 17,
@@ -3564,7 +3657,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Envoyez le premier message !',
+            masques ? _nonLisibles : 'Envoyez le premier message !',
+            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: isIOS
                   ? CupertinoColors.systemGrey

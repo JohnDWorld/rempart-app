@@ -1,7 +1,7 @@
 name: rempart_app
 description: Rempart - Messagerie souveraine avec chiffrement E2E
 publish_to: 'none'
-version: 1.0.0+186
+version: 1.0.0+187
 environment:
   sdk: ^3.14.0
   flutter: '>=3.50.0'
@@ -124,6 +124,19 @@ dependencies:
   # BIOMETRIE (ajouter plus tard)
   # ===========================================
   # local_auth: ^2.1.8
+
+# La 0.10.0 publiée verrouille curve25519-dalek 5.0.0 (RUSTSEC-2026-0620) et
+# serde_json 1.0.154 (RUSTSEC-2026-0649, -0650, -0659). L'amont les a corrigés
+# sans rien publier : on prend son commit du 2026-12-21, qui ne change que le
+# verrou Rust et vodozemac (0.11.2 vers 0.12.0, Rust 1.96 minimum), aucun code.
+# À RETIRER à la prochaine version de flutter_vodozemac sur pub.dev, et
+# web/pkg/ se reconstruit depuis le même commit (rempart-backend/app-web/).
+dependency_overrides:
+  flutter_vodozemac:
+    git:
+      url: https://github.com/famedly/dart-vodozemac.git
+      ref: 15c782da509038e22b2e9772ecfefc1ece8addde
+      path: flutter
 
 dev_dependencies:
   flutter_test:

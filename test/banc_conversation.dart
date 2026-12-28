@@ -125,6 +125,16 @@ class SalonFactice extends Room {
 
 ClientRempart clientFactice() => ClientRempart('test', database: _Base());
 
+/// Un client qui sait qui il est, pour ce qui dépend de sa propre arrivée.
+ClientRempart clientConnecte() => _ClientConnecte();
+
+class _ClientConnecte extends ClientRempart {
+  _ClientConnecte() : super('test', database: _Base());
+
+  @override
+  UserId get userID => UserId('@moi:rempart.test');
+}
+
 Future<void> ouvrirConversation(
   WidgetTester tester, {
   required MatrixService service,

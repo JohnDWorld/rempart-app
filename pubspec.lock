@@ -683,10 +683,11 @@ packages:
   flutter_vodozemac:
     dependency: "direct main"
     description:
-      name: flutter_vodozemac
-      sha256: "2849dcd1ceb057f172bfa97ad949925e92e2276c69c3d98b998766fc932e93fc"
-      url: "https://pub.dev"
-    source: hosted
+      path: flutter
+      ref: "15c782da509038e22b2e9772ecfefc1ece8addde"
+      resolved-ref: "15c782da509038e22b2e9772ecfefc1ece8addde"
+      url: "https://github.com/famedly/dart-vodozemac.git"
+    source: git
     version: "0.10.0"
   flutter_web_plugins:
     dependency: transitive
