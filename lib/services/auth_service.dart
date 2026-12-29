@@ -822,11 +822,21 @@ class AuthService {
     await _client.auth.signOut();
   }
 
+  /// Rend la session d'avant un lien « mot de passe oublié » abandonné.
+  Future<void> reprendreSession(Session session) => _client.auth.setSession(
+        session.refreshToken!,
+        accessToken: session.accessToken,
+      );
+
   /// Réinitialisation du mot de passe
   Future<void> resetPassword({required String email}) async {
     await _client.auth.resetPasswordForEmail(
       email,
-      redirectTo: 'fr.rempart-messenger.app://reset-callback',
+      // Un navigateur ne sait pas ouvrir le schéma de l'application : la
+      // version web se fait renvoyer chez elle (REMPART-124).
+      redirectTo: estWeb
+          ? Uri.base.origin
+          : 'fr.rempart-messenger.app://reset-callback',
     );
   }
 

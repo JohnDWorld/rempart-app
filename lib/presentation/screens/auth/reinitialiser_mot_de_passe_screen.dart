@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/router.dart';
 import '../../../app/theme.dart';
 import '../../../core/remplissage_externe.dart';
 import '../../../core/utils/derivation_mot_de_passe.dart';
@@ -73,9 +74,23 @@ class _ReinitialiserMotDePasseScreenState
 
   late final void Function() _arreterRemplissageExterne;
 
+  /// Le lien concerne un autre compte que celui connecté sur cet appareil :
+  /// rien à changer ici, valider fermerait la messagerie de ce compte.
+  bool _autreCompte = false;
+
   @override
   void initState() {
     super.initState();
+    final avant = sessionAvantLien;
+    final auth = ref.read(authServiceProvider);
+    if (avant != null && auth.currentUser?.id != avant.user.id) {
+      _autreCompte = true;
+      // Rendue dès l'arrivée : une application tuée sur cet écran ne doit pas
+      // se rouvrir sur l'autre compte.
+      auth.reprendreSession(avant).catchError(
+            (Object e) => debugPrint('Réinitialisation : session ($e)'),
+          );
+    }
     _arreterRemplissageExterne = ecouterRemplissageExterne(
       // Un mot de passe engendré vaut pour la saisie et sa confirmation.
       surNouveauMotDePasse: (valeur) {
@@ -207,6 +222,7 @@ class _ReinitialiserMotDePasseScreenState
       // Nulle si le SDK n'a pas eu à créer de clé neuve : rien à montrer,
       // l'ancienne reste valable.
       if (cle != null) await showRecoveryKeyDialog(context, cle);
+      reinitialisationEnAttente = false;
       if (!mounted) return;
       context.go('/home');
     } catch (e) {
@@ -215,6 +231,34 @@ class _ReinitialiserMotDePasseScreenState
         messageEchecCoffre(e, sansCle: _sansCle),
       );
     }
+  }
+
+  /// Sans finir. Qui était connecté avant le lien retrouve sa session et ses
+  /// conversations. Sinon, la session ouverte par le lien est fermée.
+  Future<void> _renoncer() async {
+    setState(() {
+      _enCours = true;
+      _erreur = null;
+    });
+    final avant = sessionAvantLien;
+    final auth = ref.read(authServiceProvider);
+    try {
+      avant == null
+          ? await auth.signOut()
+          : await auth.reprendreSession(avant);
+    } catch (e) {
+      debugPrint('Réinitialisation abandonnée : $e');
+      // Partir sans avoir rendu la session d'un autre compte ouvrirait sa
+      // messagerie à la place de la sienne.
+      if (_autreCompte) {
+        _echouer('Vos conversations ne sont pas encore revenues. Vérifiez le '
+            'réseau et réessayez.');
+        return;
+      }
+      // Sinon, hors ligne, la session locale est tout de même à jour.
+    }
+    reinitialisationEnAttente = false;
+    if (mounted) context.go(avant == null ? '/login' : '/home');
   }
 
   void _echouer(String message) {
@@ -229,6 +273,35 @@ class _ReinitialiserMotDePasseScreenState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final renoncer = TextButton(
+      onPressed: _enCours ? null : _renoncer,
+      child: Text(
+        sessionAvantLien == null ? 'Revenir à la connexion' : 'Annuler',
+      ),
+    );
+
+    if (_autreCompte) {
+      return AdaptiveScaffold(
+        title: 'Nouveau mot de passe',
+        body: ListView(
+          padding: const EdgeInsets.all(RempartTokens.espaceL),
+          children: [
+            const Text(
+              'Ce lien concerne un autre compte que celui connecté sur cet '
+              "appareil. Rien n'a été changé.\n\n"
+              'Pour changer le mot de passe de cet autre compte, '
+              'déconnectez-vous, puis demandez un nouveau lien.',
+            ),
+            const SizedBox(height: RempartTokens.espaceL),
+            if (_erreur != null) ...[
+              Text(_erreur!, style: TextStyle(color: theme.colorScheme.error)),
+              const SizedBox(height: RempartTokens.espaceM),
+            ],
+            renoncer,
+          ],
+        ),
+      );
+    }
 
     return AdaptiveScaffold(
       title: 'Nouveau mot de passe',
@@ -299,6 +372,8 @@ class _ReinitialiserMotDePasseScreenState
               onPressed: _enCours ? null : _reinitialiser,
               child: Text(_enCours ? 'Patientez…' : 'Valider'),
             ),
+            const SizedBox(height: RempartTokens.espaceS),
+            renoncer,
             if (_etape != null) ...[
               const SizedBox(height: RempartTokens.espaceM),
               Text(

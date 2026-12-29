@@ -107,6 +107,12 @@ Future<void> _demarrer(List<String> args) async {
     url: dotenv.env['SUPABASE_URL']!,
     publishableKey: dotenv.env['SUPABASE_ANON_KEY'],
     postgrestOptions: PostgrestClientOptions(schema: SupabaseConstants.schema),
+    authOptions: FlutterAuthClientOptions(
+      detectSessionInUriPredicate: (lien) => lienDAuthentification(
+        lien,
+        Supabase.instance.client.auth.currentSession,
+      ),
+    ),
   );
 
   _ecouterReinitialisation();

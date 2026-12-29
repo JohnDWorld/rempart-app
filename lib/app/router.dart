@@ -46,9 +46,32 @@ import '../presentation/screens/splash/splash_screen.dart';
 final cleNavigateurRacine = GlobalKey<NavigatorState>();
 
 /// Vrai quand Supabase vient d'ouvrir une session de récupération (le lien
-/// « mot de passe oublié » du courriel) et que l'écran correspondant n'a pas
-/// encore été atteint. Posé par l'écoute montée dans `main`.
+/// « mot de passe oublié » du courriel), jusqu'à ce que la personne ait choisi
+/// son mot de passe ou renoncé. Posé par l'écoute montée dans `main`.
 bool reinitialisationEnAttente = false;
+
+/// La session ouverte quand ce lien est arrivé, nulle si personne n'était
+/// connecté. Renoncer la rend : se déconnecter effacerait la messagerie de
+/// l'appareil, les brouillons et les envois en attente.
+Session? sessionAvantLien;
+
+/// Le tri des liens fait pour Supabase (`detectSessionInUriPredicate`, qui
+/// remplace le sien) : dernier moment, avant l'échange du code, où la session
+/// d'avant est encore là.
+bool lienDAuthentification(Uri lien, Session? courante) {
+  final fragment = Uri.splitQueryString(lien.fragment);
+  final authentifie = const [
+    'access_token',
+    'code',
+    'error',
+    'error_code',
+    'error_description',
+  ].any(
+    (c) => lien.queryParameters.containsKey(c) || fragment.containsKey(c),
+  );
+  if (authentifie && !reinitialisationEnAttente) sessionAvantLien = courante;
+  return authentifie;
+}
 
 /// Vrai quand Supabase vient de REFUSER un lien de courriel (périmé, ou déjà
 /// servi) et que l'écran qui l'explique n'a pas encore été atteint. Même
@@ -60,6 +83,58 @@ bool lienPerimeEnAttente = false;
 /// connexion ne l'a pas encore dit. Posé par `main`, lu par cet écran.
 bool appareilRetireEnAttente = false;
 
+/// Où mener qui demande [lieu] : null pour l'y laisser.
+String? redirection(String lieu, {required bool connecte}) {
+  final isLoggedIn = connecte;
+  // `/connexion-qr` compte parmi les pages d'authentification : s'y
+  // connecter est justement ce qu'on y vient faire, et la garde y
+  // renverrait sinon vers `/login` en boucle.
+  final isAuthRoute = lieu == '/login' ||
+      lieu == '/register' ||
+      lieu == '/connexion-qr' ||
+      lieu == '/mot-de-passe-oublie';
+
+  // La réinitialisation arrive avec une session ouverte, celle que le lien
+  // du courriel vient de créer : la garde « connecté donc accueil » l'en
+  // chasserait avant même qu'elle s'affiche. C'est la seule page qui se
+  // visite justement parce qu'on est connecté sans connaître son mot de
+  // passe.
+  // Déconnecté entre-temps (appareil retiré), plus personne à retenir.
+  if (!isLoggedIn) reinitialisationEnAttente = false;
+  if (lieu == '/reinitialiser') return null;
+  // Le lien du courriel peut réveiller l'application avant que le routeur
+  // existe : la première navigation venue atterrit alors ici. Et toute autre
+  // ensuite : l'écran de démarrage, prêt après le lien, menait sur la liste
+  // sans que le mot de passe ait été demandé (REMPART-124).
+  if (reinitialisationEnAttente) return '/reinitialiser';
+  // Seul le lien « mot de passe oublié » arrive par courriel : un lien
+  // refusé ramène donc à sa demande, avec l'explication. Connecté, on n'a
+  // que faire d'un lien de récupération, et la suite mène à l'accueil.
+  if (lienPerimeEnAttente) {
+    lienPerimeEnAttente = false;
+    if (!isLoggedIn) return '/mot-de-passe-oublie?lien=perime';
+  }
+  // Sur le web, ce refus revient dans l'adresse (`#error=…`), que le routeur
+  // lit comme une page : la personne tombait sur « Page non trouvée ».
+  if (lieu.startsWith('/error=')) return '/';
+  final isSplash = lieu == '/';
+
+  // Splash screen - pas de redirection
+  if (isSplash) return null;
+
+  // Non connecté et pas sur une page auth -> rediriger vers login
+  if (!isLoggedIn && !isAuthRoute) {
+    return '/login';
+  }
+
+  // Connecté et sur une page auth -> rediriger vers home
+  if (isLoggedIn && isAuthRoute) {
+    return '/home';
+  }
+
+  return null;
+}
+
 /// Provider pour le router
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -68,55 +143,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     debugLogDiagnostics: true,
 
     // Redirection basée sur l'état d'authentification
-    redirect: (context, state) {
-      final session = Supabase.instance.client.auth.currentSession;
-      final isLoggedIn = session != null;
-      // `/connexion-qr` compte parmi les pages d'authentification : s'y
-      // connecter est justement ce qu'on y vient faire, et la garde y
-      // renverrait sinon vers `/login` en boucle.
-      final isAuthRoute = state.matchedLocation == '/login' ||
-          state.matchedLocation == '/register' ||
-          state.matchedLocation == '/connexion-qr' ||
-          state.matchedLocation == '/mot-de-passe-oublie';
-
-      // La réinitialisation arrive avec une session ouverte, celle que le lien
-      // du courriel vient de créer : la garde « connecté donc accueil » l'en
-      // chasserait avant même qu'elle s'affiche. C'est la seule page qui se
-      // visite justement parce qu'on est connecté sans connaître son mot de
-      // passe.
-      if (state.matchedLocation == '/reinitialiser') {
-        reinitialisationEnAttente = false;
-        return null;
-      }
-      // Le lien du courriel peut réveiller l'application avant que le routeur
-      // existe : l'écouteur n'a alors aucun contexte où naviguer. Il pose ce
-      // drapeau, et la première navigation venue (celle de l'écran de
-      // démarrage) atterrit ici.
-      if (reinitialisationEnAttente) return '/reinitialiser';
-      // Seul le lien « mot de passe oublié » arrive par courriel : un lien
-      // refusé ramène donc à sa demande, avec l'explication. Connecté, on n'a
-      // que faire d'un lien de récupération, et la suite mène à l'accueil.
-      if (lienPerimeEnAttente) {
-        lienPerimeEnAttente = false;
-        if (!isLoggedIn) return '/mot-de-passe-oublie?lien=perime';
-      }
-      final isSplash = state.matchedLocation == '/';
-
-      // Splash screen - pas de redirection
-      if (isSplash) return null;
-
-      // Non connecté et pas sur une page auth -> rediriger vers login
-      if (!isLoggedIn && !isAuthRoute) {
-        return '/login';
-      }
-
-      // Connecté et sur une page auth -> rediriger vers home
-      if (isLoggedIn && isAuthRoute) {
-        return '/home';
-      }
-
-      return null;
-    },
+    redirect: (context, state) => redirection(
+      state.matchedLocation,
+      connecte: Supabase.instance.client.auth.currentSession != null,
+    ),
 
     routes: [
       // Splash

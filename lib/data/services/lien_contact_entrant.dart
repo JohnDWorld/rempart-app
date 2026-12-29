@@ -44,16 +44,24 @@ class LienContactEntrant {
     // Supabase écoute déjà ce flux (`AppLinks` est partagé) : le lien qui a
     // lancé l'application y est passé avant nous, d'où `getInitialLink`.
     final liens = AppLinks();
-    liens.stringLinkStream.listen(
-      _recevoir,
-      onError: (Object e) => debugPrint('Lien de contact : $e'),
-    );
+    ecouter(liens);
     try {
       final lancement = await liens.getInitialLinkString();
       if (lancement != null) _recevoir(lancement);
     } catch (e) {
       debugPrint('Lien de contact : lancement illisible ($e)');
     }
+  }
+
+  @visibleForTesting
+  void ecouter(AppLinks liens) {
+    // Le même flux que Supabase, et pas `stringLinkStream` : chaque flux
+    // d'`AppLinks` ouvre son abonnement au canal natif, et le second prend la
+    // place du premier. « Mot de passe oublié » n'arrivait plus (REMPART-124).
+    liens.uriLinkStream.listen(
+      (lien) => _recevoir(lien.toString()),
+      onError: (Object e) => debugPrint('Lien de contact : $e'),
+    );
   }
 
   void _recevoir(String lien) {

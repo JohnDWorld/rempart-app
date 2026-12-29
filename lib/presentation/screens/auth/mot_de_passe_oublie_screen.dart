@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/plateforme.dart';
 import '../../../services/auth_service.dart';
 import '../../widgets/adaptive/adaptive.dart';
 
@@ -85,8 +86,9 @@ class _MotDePasseOublieScreenState
               icone: Icons.mark_email_read_outlined,
               couleur: RempartTokens.texteSucces(theme.brightness),
               texte: 'Si un compte existe à cette adresse, un lien vient de '
-                  'lui être envoyé. Ouvrez-le depuis ce téléphone : il ramène '
-                  'ici pour choisir un nouveau mot de passe.',
+                  'lui être envoyé. Ouvrez-le depuis ce '
+                  '${estWeb ? 'navigateur' : 'téléphone'} : il ramène ici pour '
+                  'choisir un nouveau mot de passe.',
             ),
             const SizedBox(height: RempartTokens.espaceXl),
             AdaptiveButton(
